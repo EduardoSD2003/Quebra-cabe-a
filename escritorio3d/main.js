@@ -759,29 +759,38 @@ function makeMonitor({ w, h, depth, R = 0, tex, sw, sh, top, shellD, hump, front
   const g = new THREE.Group();
   const segs = R ? 96 : 1;
   const zAt = (x) => (R ? R - Math.sqrt(R * R - x * x) : 0);   // avanço da curva em x
+  // As medidas do fabricante são retas (corda): converte em comprimento de arco antes de curvar,
+  // e a profundidade total inclui a flecha da curva (bordas à frente do centro).
+  // a largura máxima é a das quinas traseiras do chassi (raio R + shellD)
+  const halfA = R ? Math.asin(w / 2 / (R + shellD)) : 0;
+  const arc = (c) => (!R ? c : c === w ? 2 * R * halfA : 2 * R * Math.asin(c / (2 * R)));
+  const sag = R ? R - R * Math.cos(halfA) : 0;
+  const backZ = sag - depth + 0.003;                          // traseira da corcunda (a placa VESA de 3 mm completa a profundidade)
   // chassi fino: frente preta, laterais/traseira na cor do modelo
-  const panelGeo = new THREE.BoxGeometry(w, h, shellD, segs, 1, 1); panelGeo.translate(0, 0, -shellD / 2);
+  const panelGeo = new THREE.BoxGeometry(arc(w), h, shellD, segs, 1, 1); panelGeo.translate(0, 0, -shellD / 2);
   if (R) bend(panelGeo, R);
   g.add(new THREE.Mesh(panelGeo, [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]));
   // tela (área ativa real) deslocada conforme as bordas superior/inferior
   const scrY = h / 2 - top - sh / 2;
-  const scrGeo = new THREE.PlaneGeometry(sw, sh, segs, 1); scrGeo.translate(0, scrY, 0.0007);
+  const scrGeo = new THREE.PlaneGeometry(arc(sw), sh, segs, 1); scrGeo.translate(0, scrY, 0.0007);
   if (R) bend(scrGeo, R);
   const mat = screenMat(tex); mat.roughness = glossy;
   const scr = new THREE.Mesh(scrGeo, mat); g.add(scr);
   // corcunda traseira em dois degraus (afinando para as bordas) até a profundidade total
-  const hd = depth - shellD;
+  const hd = -backZ - shellD;
   rbox(hump.w * 1.32, hump.h * 1.12, hd * 0.42, Math.min(0.02, hd * 0.2), backMat, 0, hump.y, -shellD - hd * 0.21, g);
   rbox(hump.w, hump.h, hd, Math.min(0.03, hd * 0.45), backMat, 0, hump.y, -shellD - hd / 2, g);
   // VESA 100 × 100 com 4 parafusos
-  box(0.115, 0.115, 0.003, flat(0x202124, 0.6, { metalness: 0.5 }), 0, hump.y, -depth - 0.0015, g);
-  for (const sx of [-0.05, 0.05]) for (const sy of [-0.05, 0.05]) cyl(V(sx, hump.y + sy, -depth - 0.003), V(sx, hump.y + sy, -depth - 0.006), 0.004, M.metal, g, 8);
+  box(0.115, 0.115, 0.003, flat(0x202124, 0.6, { metalness: 0.5 }), 0, hump.y, backZ - 0.0015, g);
+  g.userData.edgeZ = sag;
+  for (const sx of [-0.05, 0.05]) for (const sy of [-0.05, 0.05]) cyl(V(sx, hump.y + sy, backZ - 0.003), V(sx, hump.y + sy, backZ - 0.006), 0.004, M.metal, g, 8);
   // conectores voltados para baixo na base da corcunda
   for (let i = 0; i < 5; i++) box(0.014, 0.004, 0.009, flat(0x0a0a0a, 0.6), -0.05 + i * 0.022, hump.y - hump.h / 2 - 0.002, -shellD - hd * 0.55, g);
   const light = new THREE.RectAreaLight(0xbfcfff, R ? 0.55 : 0.4, sw, sh);
   light.rotation.y = Math.PI; light.position.set(0, scrY, 0.03); g.add(light);
   prep(g); scr.castShadow = false;
   monitors.push({ group: g, mat, light });
+  g.userData.backZ = backZ;
   return { g, zAt, scrY };
 }
 function addDecal(g, tex, w, h, x, y, z, back = false, ry = 0) {
@@ -792,7 +801,7 @@ function addDecal(g, tex, w, h, x, y, z, back = false, ry = 0) {
 // Central: Alienware AW3425DW — 34" QD-OLED 3440×1440 240 Hz, curvatura 1800R
 // sem suporte: 805,45 × 360,85 × 132,46 mm; área ativa ≈ 799,8 × 334,8 mm; bordas finas em 3 lados e "queixo" inferior
 const C_W = 0.80545, C_H = 0.36085, C_D = 0.13246, C_R = 1.8, C_X = MX0 + 0.975;
-const C_Z = 0.15; // plano central da tela (traseira da corcunda a ~1,5 cm da parede)
+let C_Z = 0.015; // ajustado logo abaixo: traseira (VESA) a 1,5 cm da parede
 const AW_BACK = flat(0x1c1d21, 0.42, { metalness: 0.15 });   // "Dark Side of the Moon"
 const aw = makeMonitor({ w: C_W, h: C_H, depth: C_D, R: C_R, tex: texLand, sw: 0.7998, sh: 0.3348, top: 0.0062,
   shellD: 0.016, hump: { w: 0.42, h: 0.25, y: -0.03 }, frontMat: flat(0x0b0b0c, 0.55), backMat: AW_BACK, glossy: 0.08 });
@@ -800,9 +809,9 @@ const mCenter = aw.g;
 // "34" e cabeça alien em relevo na traseira (lado esquerdo superior), alien no queixo frontal
 addDecal(mCenter, texAW34, 0.16, 0.08, 0.22, 0.095, -0.016 + aw.zAt(0.22) - 0.0008, true, Math.atan(0.22 / C_R));
 addDecal(mCenter, texAWfront, 0.024, 0.012, 0.36, -C_H / 2 + 0.0105, aw.zAt(0.36) + 0.0009, false, -Math.atan(0.36 / C_R));
+C_Z = 0.015 - (mCenter.userData.backZ - 0.003);
 mCenter.position.set(C_X, MON_CY, C_Z); scene.add(mCenter);
-const edgeA = (C_W / 2) / C_R;
-const cEdgeX = C_R * Math.sin(edgeA), cEdgeZ = C_Z + C_R * (1 - Math.cos(edgeA));
+const cEdgeX = C_W / 2, cEdgeZ = C_Z + mCenter.userData.edgeZ; // borda externa real (805,45 de largura)
 // Laterais: Dell UltraSharp 27 U2724D — 2560×1440 IPS Black 120 Hz
 // sem suporte: 612,24 × 352,51 × 50,12 mm; área ativa 596,74 × 335,66 mm; giradas 42° para dentro
 const S_W = 0.61224, S_H = 0.35251, S_D = 0.05012, ROT = 42 * DEG, GAP = 0.012;
@@ -827,7 +836,7 @@ const mRight = sideMonitor(1, texDash);
 rbox(0.09, 0.04, 0.04, 0.012, M.plastic, C_X, MON_CY + C_H / 2 + 0.02, C_Z - 0.01);
 // braços articulados (morsas na borda traseira do tampo: 39, 97,5 e 156 cm)
 function monitorArm(clampX, mon) {
-  const back = mon.localToWorld(V(0, -0.02, mon === mCenter ? -C_D - 0.006 : -S_D - 0.006));
+  const back = mon.localToWorld(V(0, -0.02, mon.userData.backZ - 0.006));
   const base = V(clampX, DESK_TOP, 0.035);
   box(0.07, 0.012, 0.09, M.metal, clampX, DESK_TOP + 0.006, 0.045);           // morsa (topo)
   box(0.07, 0.06, 0.012, M.metal, clampX, DESK_TOP - 0.03, 0.006);              // morsa (atrás)
