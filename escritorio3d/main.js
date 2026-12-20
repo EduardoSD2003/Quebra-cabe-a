@@ -427,6 +427,41 @@ function tube(points, r, mat, parent = scene) {
 const interactables = [];
 function interactive(obj, label, action) { obj.userData.label = label; obj.userData.action = action; interactables.push(obj); }
 
+/* ---------- objetos móveis (F pega/solta) e partes que abrem/fecham ---------- */
+const movables = [];
+let savedLayout = {}; try { savedLayout = JSON.parse(localStorage.getItem('office3d-layout') || '{}'); } catch {}
+// agrupa objetos num grupo com origem no centro da base (para apoiar em superfícies)
+function wrapAtBase(objs) {
+  const arr = Array.isArray(objs) ? objs : [objs];
+  scene.updateMatrixWorld(true);
+  const b = new THREE.Box3(); arr.forEach((o) => b.expandByObject(o));
+  const g = new THREE.Group(); g.position.set((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2);
+  scene.add(g); g.updateMatrixWorld(true); arr.forEach((o) => g.attach(o));
+  return g;
+}
+function movable(obj, id, kind = 'surface', r = 0.08) {
+  obj.userData.movable = { id, kind, r, home: [obj.position.x, obj.position.y, obj.position.z, obj.rotation.y] };
+  movables.push(obj);
+  const sv = savedLayout[id];
+  if (sv) { obj.position.set(sv[0], sv[1], sv[2]); obj.rotation.y = sv[3]; obj.userData.onMove?.(); }
+  return obj;
+}
+const anims = [];
+function toggler(o, key, openVal, label, host = o) {
+  const st = { o, key, base: key === 'z' ? o.position.z : key === 'rx' ? o.rotation.x : o.rotation.y, openVal, open: false, cur: 0 };
+  anims.push(st); interactive(host, label, () => { st.open = !st.open; });
+  return st;
+}
+function stepAnims(dt) {
+  for (const a of anims) {
+    const t = a.open ? a.openVal : 0;
+    if (Math.abs(t - a.cur) < 0.0005) continue;
+    a.cur += (t - a.cur) * (1 - Math.exp(-7 * dt));
+    if (a.key === 'z') a.o.position.z = a.base + a.cur; else if (a.key === 'rx') a.o.rotation.x = a.base + a.cur; else a.o.rotation.y = a.base + a.cur;
+    shadowsDirty = true;
+  }
+}
+
 /* =====================================================================
    Arquitetura: piso em L, paredes, teto, rodapés
    ===================================================================== */
@@ -610,12 +645,22 @@ for (const x of legXs) for (const z of [FZ1, FZ2 - 0.03]) caster(x + 0.025, z + 
 const drawers = new THREE.Group(); scene.add(drawers);
 const GX1 = FX1 + 0.05 + 0.01, GX2 = GX1 + 0.40, GZ1 = 0.12, GZ2 = GZ1 + 0.55;
 boxMM(GX1, GX2, CAST, CAST + 0.60, GZ1, GZ2 - 0.018, M.blackOak, drawers);
+const drawerIn = flat(0x2b2926, 0.8);
 for (let i = 0; i < 4; i++) {
   const y1 = CAST + 0.02 + i * 0.145, y2 = y1 + 0.14;
-  boxMM(GX1 + 0.002, GX2 - 0.002, y1, y2, GZ2 - 0.018, GZ2, M.blackOak, drawers);
-  boxMM((GX1 + GX2) / 2 - 0.075, (GX1 + GX2) / 2 + 0.075, y2 - 0.028, y2 - 0.003, GZ2 - 0.006, GZ2 + 0.0005, M.matte, drawers, false);
+  const dr = new THREE.Group(); drawers.add(dr);
+  boxMM(GX1 + 0.002, GX2 - 0.002, y1, y2, GZ2 - 0.018, GZ2, M.blackOak, dr);
+  boxMM((GX1 + GX2) / 2 - 0.075, (GX1 + GX2) / 2 + 0.075, y2 - 0.028, y2 - 0.003, GZ2 - 0.006, GZ2 + 0.0005, M.matte, dr, false);
+  // caixa interna da gaveta (aparece ao abrir)
+  const tz2 = GZ2 - 0.018, tz1 = tz2 - 0.46;
+  boxMM(GX1 + 0.02, GX2 - 0.02, y1 + 0.01, y1 + 0.022, tz1, tz2, drawerIn, dr);
+  boxMM(GX1 + 0.02, GX1 + 0.032, y1 + 0.01, y2 - 0.03, tz1, tz2, drawerIn, dr);
+  boxMM(GX2 - 0.032, GX2 - 0.02, y1 + 0.01, y2 - 0.03, tz1, tz2, drawerIn, dr);
+  boxMM(GX1 + 0.02, GX2 - 0.02, y1 + 0.01, y2 - 0.03, tz1, tz1 + 0.012, drawerIn, dr);
+  toggler(dr, 'z', 0.33, 'Abrir/fechar gaveta');
 }
 for (const x of [GX1 + 0.04, GX2 - 0.04]) for (const z of [GZ1 + 0.05, GZ2 - 0.05]) caster(x, z, CAST, 0.02, drawers);
+movable(wrapAtBase(drawers), 'gaveteiro', 'floor', 0.27);
 
 // Gabinete 24 × 48 × 50 sobre a base (topo da base a 10 cm), frente para a cadeira, vidro voltado ao centro
 const pc = new THREE.Group(); scene.add(pc);
@@ -640,12 +685,24 @@ interactive(pc, 'Ligar/desligar PC', () => { pcOn = !pcOn; M.fanBlue.emissiveInt
 
 /* ---------- armários superiores 160 × 35 × 30 (195–230), 4 portas ---------- */
 const CAB_X1 = MX0 + 0.35, CAB_Y1 = 1.95, CAB_Y2 = 2.30, CAB_D = 0.30;
-boxMM(CAB_X1, RW, CAB_Y1, CAB_Y2, 0, CAB_D - 0.018, M.blackOak);
+{
+  const CT = 0.018, CD = CAB_D - 0.018, cabIn = flat(0x262422, 0.85);
+  boxMM(CAB_X1, RW, CAB_Y1, CAB_Y1 + CT, 0, CD, M.blackOak);           // base
+  boxMM(CAB_X1, RW, CAB_Y2 - CT, CAB_Y2, 0, CD, M.blackOak);           // tampo
+  boxMM(CAB_X1, CAB_X1 + CT, CAB_Y1, CAB_Y2, 0, CD, M.blackOak);       // lateral
+  boxMM(RW - CT, RW, CAB_Y1, CAB_Y2, 0, CD, M.blackOak);
+  boxMM(CAB_X1, RW, CAB_Y1, CAB_Y2, 0, 0.01, cabIn);                   // fundo
+  const mid = CAB_X1 + 0.80; boxMM(mid - CT / 2, mid + CT / 2, CAB_Y1, CAB_Y2, 0, CD, M.blackOak);
+  boxMM(CAB_X1 + CT, RW - CT, (CAB_Y1 + CAB_Y2) / 2 - 0.009, (CAB_Y1 + CAB_Y2) / 2 + 0.009, 0.01, CD - 0.01, M.blackOak); // prateleira interna
+}
 for (let i = 0; i < 4; i++) {
   const x1 = CAB_X1 + i * 0.40 + 0.0015, x2 = x1 + 0.397;
-  boxMM(x1, x2, CAB_Y1 + 0.0015, CAB_Y2 - 0.0015, CAB_D - 0.018, CAB_D, M.blackOak);
-  const hx = i % 2 === 0 ? x2 - 0.09 : x1 + 0.09; // puxadores perto das juntas centrais de cada par
-  boxMM(hx - 0.06, hx + 0.06, CAB_Y1 + 0.03, CAB_Y1 + 0.04, CAB_D, CAB_D + 0.02, M.metal);
+  const hinge = i % 2 === 0 ? x1 : x2;                  // dobradiças nas laterais de cada par
+  const pv = new THREE.Group(); pv.position.set(hinge, 0, CAB_D); scene.add(pv);
+  boxMM(x1 - hinge, x2 - hinge, CAB_Y1 + 0.0015, CAB_Y2 - 0.0015, -0.018, 0, M.blackOak, pv);
+  const hx = (i % 2 === 0 ? x2 - 0.09 : x1 + 0.09) - hinge; // puxadores perto das juntas centrais de cada par
+  boxMM(hx - 0.06, hx + 0.06, CAB_Y1 + 0.03, CAB_Y1 + 0.04, 0, 0.02, M.metal, pv);
+  toggler(pv, 'ry', i % 2 === 0 ? -1.75 : 1.75, 'Abrir/fechar armário');
 }
 
 /* ---------- nicho suspenso esquerdo 35 × 95 × 30 (135–230), 3 compartimentos ---------- */
@@ -659,42 +716,104 @@ for (const y of nicheShelves) boxMM(NI_X1 + 0.018, NI_X2 - 0.018, y, y + 0.03, 0
 boxMM(CAB_X1, RW, 1.35, 1.38, 0, 0.25, M.honeyX);
 
 /* =====================================================================
-   Monitores (Alienware AW3426DW curvo 1800R + 2× Dell U2724D a 42°) e braços ELG F80N
+   Monitores (Alienware AW3425DW QD-OLED curvo 1800R + 2× Dell U2724D a 42°) e braços ELG F80N
    ===================================================================== */
 const monitors = [];
 const MON_CY = 1.0608;
-function makeMonitor({ w, h, depth, R = 0, tex, chin = 0.012 }) {
+// Logotipos desenhados em canvas (traseira e moldura)
+function logoTex(draw, w = 512, h = 256) {
+  const t = canvasTex(w, h, (ctx) => { ctx.clearRect(0, 0, w, h); draw(ctx, w, h); });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t;
+}
+function alienHead(ctx, cx, cy, s, col) {
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(cx, cy - s); ctx.bezierCurveTo(cx + s * 0.95, cy - s, cx + s * 0.85, cy + s * 0.15, cx, cy + s);
+  ctx.bezierCurveTo(cx - s * 0.85, cy + s * 0.15, cx - s * 0.95, cy - s, cx, cy - s); ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const sg of [-1, 1]) { ctx.save(); ctx.translate(cx + sg * s * 0.33, cy + s * 0.05); ctx.rotate(sg * 0.55); ctx.beginPath(); ctx.ellipse(0, 0, s * 0.27, s * 0.12, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+  ctx.globalCompositeOperation = 'source-over';
+}
+const texAW34 = logoTex((ctx, w, h) => {  // "34" + cabeça alien em relevo (sem iluminação AlienFX)
+  ctx.fillStyle = '#3a3c41'; ctx.font = 'bold 200px Arial, sans-serif'; ctx.textBaseline = 'middle'; ctx.fillText('34', 20, h / 2 + 8);
+  alienHead(ctx, 400, h / 2, 90, '#3a3c41');
+});
+const texAWfront = logoTex((ctx, w, h) => alienHead(ctx, w / 2, h / 2, 100, '#55575c'));
+const texDell = logoTex((ctx, w, h) => {
+  ctx.strokeStyle = ctx.fillStyle = '#8b8e93'; ctx.lineWidth = 14;
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, 110, 0, Math.PI * 2); ctx.stroke();
+  ctx.font = 'bold 74px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('DELL', w / 2, h / 2 + 3);
+});
+const texDellBack = logoTex((ctx, w, h) => {
+  ctx.strokeStyle = ctx.fillStyle = '#7d8086'; ctx.lineWidth = 14;
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, 110, 0, Math.PI * 2); ctx.stroke();
+  ctx.font = 'bold 74px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('DELL', w / 2, h / 2 + 3);
+});
+const decal = (tex) => std({ map: tex, transparent: true, roughness: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+
+/*
+  Modelo genérico com medidas reais:
+  w × h × depth (sem suporte), área ativa sw × sh, bordas (top/bottom), espessura da borda do chassi (shellD),
+  corcunda traseira (hump) até a profundidade total, curvatura R (0 = plano)
+*/
+function makeMonitor({ w, h, depth, R = 0, tex, sw, sh, top, shellD, hump, frontMat, backMat, edgeMat = backMat, glossy = 0.15 }) {
   const g = new THREE.Group();
-  const segs = R ? 64 : 1;
-  const panelGeo = new THREE.BoxGeometry(w, h, 0.012, segs, 1, 1); panelGeo.translate(0, 0, -0.006);
-  const sw = w - 0.012, sh = h - 0.008 - chin;
-  const scrGeo = new THREE.PlaneGeometry(sw, sh, segs, 1); scrGeo.translate(0, (chin - 0.008) / 2, 0.0006);
-  if (R) { bend(panelGeo, R); bend(scrGeo, R); }
-  g.add(new THREE.Mesh(panelGeo, M.plastic));
-  const mat = screenMat(tex);
+  const segs = R ? 96 : 1;
+  const zAt = (x) => (R ? R - Math.sqrt(R * R - x * x) : 0);   // avanço da curva em x
+  // chassi fino: frente preta, laterais/traseira na cor do modelo
+  const panelGeo = new THREE.BoxGeometry(w, h, shellD, segs, 1, 1); panelGeo.translate(0, 0, -shellD / 2);
+  if (R) bend(panelGeo, R);
+  g.add(new THREE.Mesh(panelGeo, [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]));
+  // tela (área ativa real) deslocada conforme as bordas superior/inferior
+  const scrY = h / 2 - top - sh / 2;
+  const scrGeo = new THREE.PlaneGeometry(sw, sh, segs, 1); scrGeo.translate(0, scrY, 0.0007);
+  if (R) bend(scrGeo, R);
+  const mat = screenMat(tex); mat.roughness = glossy;
   const scr = new THREE.Mesh(scrGeo, mat); g.add(scr);
-  // carcaça traseira (profundidade total = depth)
-  const backD = depth - 0.012;
-  rbox(w * (R ? 0.62 : 0.86), h * (R ? 0.62 : 0.8), backD, Math.min(0.02, backD / 2.2), M.plastic, 0, -h * 0.04, -0.012 - backD / 2, g);
-  // VESA 10×10
-  box(0.11, 0.11, 0.006, M.metal, 0, 0, -depth - 0.003, g);
+  // corcunda traseira em dois degraus (afinando para as bordas) até a profundidade total
+  const hd = depth - shellD;
+  rbox(hump.w * 1.32, hump.h * 1.12, hd * 0.42, Math.min(0.02, hd * 0.2), backMat, 0, hump.y, -shellD - hd * 0.21, g);
+  rbox(hump.w, hump.h, hd, Math.min(0.03, hd * 0.45), backMat, 0, hump.y, -shellD - hd / 2, g);
+  // VESA 100 × 100 com 4 parafusos
+  box(0.115, 0.115, 0.003, flat(0x202124, 0.6, { metalness: 0.5 }), 0, hump.y, -depth - 0.0015, g);
+  for (const sx of [-0.05, 0.05]) for (const sy of [-0.05, 0.05]) cyl(V(sx, hump.y + sy, -depth - 0.003), V(sx, hump.y + sy, -depth - 0.006), 0.004, M.metal, g, 8);
+  // conectores voltados para baixo na base da corcunda
+  for (let i = 0; i < 5; i++) box(0.014, 0.004, 0.009, flat(0x0a0a0a, 0.6), -0.05 + i * 0.022, hump.y - hump.h / 2 - 0.002, -shellD - hd * 0.55, g);
   const light = new THREE.RectAreaLight(0xbfcfff, R ? 0.55 : 0.4, sw, sh);
-  light.rotation.y = Math.PI; light.position.z = 0.03; g.add(light);
+  light.rotation.y = Math.PI; light.position.set(0, scrY, 0.03); g.add(light);
   prep(g); scr.castShadow = false;
   monitors.push({ group: g, mat, light });
-  return g;
+  return { g, zAt, scrY };
 }
-// Central: 81,42 × 36,16 × 11,12, centro a 97,5 cm da extremidade esquerda, centro vertical 106,08
-const C_W = 0.8142, C_R = 1.8, C_X = MX0 + 0.975;
-const C_Z = 0.125; // plano central da tela (traseira a ~1,5 cm da parede)
-const mCenter = makeMonitor({ w: C_W, h: 0.3616, depth: 0.1112, R: C_R, tex: texLand, chin: 0.014 });
+function addDecal(g, tex, w, h, x, y, z, back = false, ry = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), decal(tex));
+  m.position.set(x, y, z); m.rotation.y = (back ? Math.PI : 0) + ry; g.add(m); return m;
+}
+
+// Central: Alienware AW3425DW — 34" QD-OLED 3440×1440 240 Hz, curvatura 1800R
+// sem suporte: 805,45 × 360,85 × 132,46 mm; área ativa ≈ 799,8 × 334,8 mm; bordas finas em 3 lados e "queixo" inferior
+const C_W = 0.80545, C_H = 0.36085, C_D = 0.13246, C_R = 1.8, C_X = MX0 + 0.975;
+const C_Z = 0.15; // plano central da tela (traseira da corcunda a ~1,5 cm da parede)
+const AW_BACK = flat(0x1c1d21, 0.42, { metalness: 0.15 });   // "Dark Side of the Moon"
+const aw = makeMonitor({ w: C_W, h: C_H, depth: C_D, R: C_R, tex: texLand, sw: 0.7998, sh: 0.3348, top: 0.0062,
+  shellD: 0.016, hump: { w: 0.42, h: 0.25, y: -0.03 }, frontMat: flat(0x0b0b0c, 0.55), backMat: AW_BACK, glossy: 0.08 });
+const mCenter = aw.g;
+// "34" e cabeça alien em relevo na traseira (lado esquerdo superior), alien no queixo frontal
+addDecal(mCenter, texAW34, 0.16, 0.08, 0.22, 0.095, -0.016 + aw.zAt(0.22) - 0.0008, true, Math.atan(0.22 / C_R));
+addDecal(mCenter, texAWfront, 0.024, 0.012, 0.36, -C_H / 2 + 0.0105, aw.zAt(0.36) + 0.0009, false, -Math.atan(0.36 / C_R));
 mCenter.position.set(C_X, MON_CY, C_Z); scene.add(mCenter);
 const edgeA = (C_W / 2) / C_R;
 const cEdgeX = C_R * Math.sin(edgeA), cEdgeZ = C_Z + C_R * (1 - Math.cos(edgeA));
-// Laterais: 61,22 × 35,35 × 5, giradas 42° para dentro, com pequena folga junto ao central
-const S_W = 0.6122, S_H = 0.3535, ROT = 42 * DEG, GAP = 0.012;
+// Laterais: Dell UltraSharp 27 U2724D — 2560×1440 IPS Black 120 Hz
+// sem suporte: 612,24 × 352,51 × 50,12 mm; área ativa 596,74 × 335,66 mm; giradas 42° para dentro
+const S_W = 0.61224, S_H = 0.35251, S_D = 0.05012, ROT = 42 * DEG, GAP = 0.012;
+const DELL_SILVER = flat(0xc3c6ca, 0.38, { metalness: 0.55 });
 function sideMonitor(sign, tex) { // sign -1 esquerda, +1 direita
-  const m = makeMonitor({ w: S_W, h: S_H, depth: 0.05, tex });
+  const { g: m } = makeMonitor({ w: S_W, h: S_H, depth: S_D, tex, sw: 0.59674, sh: 0.33566, top: 0.0075,
+    shellD: 0.014, hump: { w: 0.40, h: 0.23, y: -0.02 }, frontMat: flat(0x101012, 0.5), backMat: DELL_SILVER, edgeMat: DELL_SILVER, glossy: 0.38 });
+  addDecal(m, texDell, 0.026, 0.013, 0, -S_H / 2 + 0.0047, 0.0009);                 // logo Dell na borda inferior
+  addDecal(m, texDellBack, 0.09, 0.045, 0, 0.13, -0.0145, true);                  // logo na traseira, acima da corcunda
+  // joystick de menu atrás, canto inferior direito
+  cyl(V(S_W / 2 - 0.06, -S_H / 2 + 0.03, -0.014), V(S_W / 2 - 0.06, -S_H / 2 + 0.03, -0.022), 0.005, flat(0x2a2a2a, 0.5), m, 10);
   const inner = V(C_X + sign * (cEdgeX + GAP), MON_CY, cEdgeZ);
   const theta = -sign * ROT;                       // esquerda gira +42° (olha para a direita/usuário)
   const ax = V(Math.cos(theta), 0, -Math.sin(theta)); // eixo local +x no mundo
@@ -705,10 +824,10 @@ function sideMonitor(sign, tex) { // sign -1 esquerda, +1 direita
 const mLeft = sideMonitor(-1, texCode);
 const mRight = sideMonitor(1, texDash);
 // webcam 9 × 4 × 4 no centro superior do monitor principal
-rbox(0.09, 0.04, 0.04, 0.012, M.plastic, C_X, MON_CY + 0.3616 / 2 + 0.02, C_Z - 0.005);
+rbox(0.09, 0.04, 0.04, 0.012, M.plastic, C_X, MON_CY + C_H / 2 + 0.02, C_Z - 0.01);
 // braços articulados (morsas na borda traseira do tampo: 39, 97,5 e 156 cm)
 function monitorArm(clampX, mon) {
-  const back = mon.localToWorld(V(0, 0, -0.06));
+  const back = mon.localToWorld(V(0, -0.02, mon === mCenter ? -C_D - 0.006 : -S_D - 0.006));
   const base = V(clampX, DESK_TOP, 0.035);
   box(0.07, 0.012, 0.09, M.metal, clampX, DESK_TOP + 0.006, 0.045);           // morsa (topo)
   box(0.07, 0.06, 0.012, M.metal, clampX, DESK_TOP - 0.03, 0.006);              // morsa (atrás)
@@ -730,11 +849,14 @@ const toggleMonitors = () => { monitorsOn = !monitorsOn; monitors.forEach((m) =>
 monitors.forEach((m) => interactive(m.group, 'Ligar/desligar monitores', toggleMonitors));
 
 /* ---------- periféricos ---------- */
-boxMM(C_X - 0.45, C_X + 0.45, DESK_TOP, DESK_TOP + 0.004, MD_Z - 0.42, MD_Z - 0.02, M.matte, scene, false); // mousepad 90×40
+const mousepad = boxMM(C_X - 0.45, C_X + 0.45, DESK_TOP, DESK_TOP + 0.004, MD_Z - 0.42, MD_Z - 0.02, M.matte, scene, false); // mousepad 90×40
 const kb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.15), [M.plastic, M.plastic, M.keyboard, M.plastic, M.plastic, M.plastic]);
 kb.position.set(C_X, DESK_TOP + 0.004 + 0.02, MD_Z - 0.16); kb.rotation.x = 0.05; prep(kb); scene.add(kb);
 const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 14), M.plastic);
 mouse.scale.set(0.07, 0.045, 0.13); mouse.position.set(C_X + 0.30, DESK_TOP + 0.004 + 0.0225, MD_Z - 0.16); prep(mouse); scene.add(mouse);
+movable(wrapAtBase(mousepad), 'mousepad', 'surface', 0.2);
+movable(wrapAtBase(kb), 'teclado', 'surface', 0.12);
+movable(wrapAtBase(mouse), 'mouse', 'surface', 0.05);
 
 /* =====================================================================
    Bancada de estudos — 170 × 55 × 74 na parede esquerda (z 1,14 a 2,84)
@@ -783,7 +905,7 @@ function penCup(x, y, z, parent = scene, w = 0.08, h = 0.10) {
   });
   prep(g); return g;
 }
-for (const z of [PB_Z2 - 0.12, PB_Z2 - 0.22, PB_Z2 - 0.32]) penCup(PBF + 0.045, 1.10, z);
+[PB_Z2 - 0.12, PB_Z2 - 0.22, PB_Z2 - 0.32].forEach((z, i) => movable(penCup(PBF + 0.045, 1.10, z), 'copo' + i, 'surface', 0.05));
 // suporte de headset 5×8×5 + headset 19 × 9 × 21
 const HS_Z = PB_Z1 + 0.33, HS_Y = 1.46;
 boxMM(PBF, PBF + 0.08, HS_Y - 0.025, HS_Y + 0.025, HS_Z - 0.025, HS_Z + 0.025, M.metal);
@@ -795,6 +917,7 @@ for (const s of [-1, 1]) {
   cyl(V(s * 0.085, 0, 0), V(s * 0.085, -0.07, 0), 0.006, M.metal, headset);
 }
 prep(headset);
+movable(wrapAtBase(headset), 'headset', 'surface', 0.1);
 // prancheta 23 × 32 × 1 e notas adesivas 7,5 × 7,5
 const CLIP_Z = PB_Z1 + 0.14;
 boxMM(PBF + 0.003, PBF + 0.013, 1.12, 1.44, CLIP_Z - 0.115, CLIP_Z + 0.115, flat(0x6b4a2d, 0.7));
@@ -814,12 +937,15 @@ const lid = new THREE.Group(); lid.position.set(0, 0.012, -0.125); lid.rotation.
 rbox(0.36, 0.24, 0.008, 0.004, flat(0x2a2b2e, 0.4, { metalness: 0.5 }), 0, 0.12, 0, lid);
 const lapScr = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.205), screenMat(texLaptop, 0.6)); lapScr.position.set(0, 0.125, 0.0045); lid.add(lapScr);
 prep(laptop); lapScr.castShadow = false;
+toggler(lid, 'rx', Math.PI / 2 - 0.03 + 0.32, 'Abrir/fechar notebook', laptop);
+movable(wrapAtBase(laptop), 'notebook', 'surface', 0.18);
 // caderno 21 × 30 × 2
-boxMM(0.12, 0.42, DESK_TOP, DESK_TOP + 0.02, 1.48, 1.69, flat(0x1d1f22, 0.8)).rotation.y = 0.06;
+{ const cad = boxMM(0.12, 0.42, DESK_TOP, DESK_TOP + 0.02, 1.48, 1.69, flat(0x1d1f22, 0.8)); cad.rotation.y = 0.06; movable(wrapAtBase(cad), 'caderno', 'surface', 0.15); }
 // garrafa Ø8 × 26
 const bottle = new THREE.Group(); bottle.position.set(0.12, DESK_TOP, 1.31); scene.add(bottle);
 cyl(V(0, 0, 0), V(0, 0.22, 0), 0.04, flat(0x141414, 0.45, { metalness: 0.4 }), bottle, 24);
 cyl(V(0, 0.22, 0), V(0, 0.26, 0), 0.03, M.plastic, bottle, 20);
+movable(bottle, 'garrafa', 'surface', 0.04);
 // porta-canetas de mesa Ø9 × 12
 const dCup = new THREE.Group(); dCup.position.set(0.10, DESK_TOP, 2.40); scene.add(dCup);
 cyl(V(0, 0, 0), V(0, 0.12, 0), 0.045, M.potBlack, dCup, 24);
@@ -828,6 +954,7 @@ cyl(V(0, 0, 0), V(0, 0.12, 0), 0.045, M.potBlack, dCup, 24);
   const a = i * 1.6; p.position.set(Math.cos(a) * 0.015, 0.13, Math.sin(a) * 0.015); p.rotation.set(Math.sin(a) * 0.15, 0, Math.cos(a) * 0.15); dCup.add(p);
 });
 prep(dCup);
+movable(dCup, 'portacanetas', 'surface', 0.05);
 
 // luminária articulada preta (base Ø15, braços 25+25, cúpula Ø12, 3000 K) na região esquerda
 const lamp = new THREE.Group(); lamp.position.set(0.12, DESK_TOP, 2.62); lamp.rotation.y = 0.5; scene.add(lamp);
@@ -846,6 +973,7 @@ lampLight.position.set(0, -0.075, 0); shade.add(lampLight);
 const lampTarget = new THREE.Object3D(); lampTarget.position.set(0, -1, 0); shade.add(lampTarget); lampLight.target = lampTarget;
 lampLight.castShadow = true; lampLight.shadow.mapSize.set(1024, 1024); lampLight.shadow.bias = -0.0008; lampLight.shadow.camera.near = 0.03;
 let lampOn = true;
+movable(wrapAtBase(lamp), 'luminaria', 'surface', 0.1);
 interactive(lamp, 'Acender/apagar luminária', () => { lampOn = !lampOn; lampLight.visible = lampOn; M.bulb.emissiveIntensity = lampOn ? 2.2 : 0; });
 
 /* =====================================================================
@@ -853,21 +981,24 @@ interactive(lamp, 'Acender/apagar luminária', () => { lampOn = !lampOn; lampLig
    ===================================================================== */
 const bookCols = [0x1e1e1e, 0x2b2b2b, 0x6d6d6d, 0xdedbd6, 0x141414, 0x9a9a9a];
 function books(x0, y, z, n, maxW, dir = 1, lean = false) {
-  let x = x0;
+  let x = x0; const out = [];
   for (let i = 0; i < n; i++) {
     const t = rr(0.02, 0.05), h = rr(0.22, 0.28), d = rr(0.15, 0.22);
     if ((x - x0) * dir + t > maxW) break;
     const b = box(t, h, d, flat(bookCols[Math.floor(rand() * bookCols.length)], rr(0.6, 0.85)), x + dir * t / 2, y + h / 2, z + d / 2);
     if (lean && i === n - 1) { b.rotation.z = -dir * 0.18; b.position.x += dir * 0.02; }
-    x += dir * (t + 0.001);
+    x += dir * (t + 0.001); out.push(b);
   }
+  return out;
 }
+let boxN = 0;
 function storageBox(x, y, z) {
-  boxMM(x - 0.14, x + 0.14, y, y + 0.15, z - 0.10, z + 0.10, flat(0x1a1a1a, 0.7));
-  boxMM(x - 0.141, x + 0.141, y + 0.135, y + 0.15, z - 0.101, z + 0.101, flat(0x1f1f1f, 0.65));
+  const a = boxMM(x - 0.14, x + 0.14, y, y + 0.15, z - 0.10, z + 0.10, flat(0x1a1a1a, 0.7));
+  const b = boxMM(x - 0.141, x + 0.141, y + 0.135, y + 0.15, z - 0.101, z + 0.101, flat(0x1f1f1f, 0.65));
+  movable(wrapAtBase([a, b]), 'caixa' + boxN++, 'surface', 0.15);
 }
 // prateleira principal: livros, duas caixas e planta (vaso 20 × 18, total 35) — assimétrico
-books(CAB_X1 + 0.02, 1.38, 0.02, 7, 0.26, 1, true);
+books(CAB_X1 + 0.02, 1.38, 0.02, 7, 0.26, 1, true).forEach((b, i) => movable(wrapAtBase(b), 'livro' + i, 'surface', 0.06));
 storageBox(CAB_X1 + 0.52, 1.38, 0.13);
 storageBox(RW - 0.20, 1.38, 0.13);
 // nicho: livros no compartimento inferior
@@ -919,10 +1050,10 @@ function makePlant({ potR, potH, potMat = M.potBlack, count = 30, size = 0.08, h
 }
 function place(obj, x, y, z, ry = 0) { obj.position.set(x, y, z); obj.rotation.y = ry; scene.add(obj); return obj; }
 // planta pendente do nicho: vaso 18 × 16, folhas pendentes ~45 cm (compartimento superior)
-place(makePlant({ potR: 0.09, potH: 0.16, potMat: M.potGray, count: 26, size: 0.065, height: 0.05, spread: 1.2, trailing: 8, trailLen: 0.45, heart: true }),
-  (NI_X1 + NI_X2) / 2, nicheShelves[2] + 0.03, 0.16);
+movable(place(makePlant({ potR: 0.09, potH: 0.16, potMat: M.potGray, count: 26, size: 0.065, height: 0.05, spread: 1.2, trailing: 8, trailLen: 0.45, heart: true }),
+  (NI_X1 + NI_X2) / 2, nicheShelves[2] + 0.03, 0.16), 'plantaPendente', 'surface', 0.1);
 // planta pequena da bancada de estudos: vaso Ø12, total ~20–22
-place(makePlant({ potR: 0.06, potH: 0.12, count: 26, size: 0.07, height: 0.07 }), 0.11, DESK_TOP, 1.20);
+movable(place(makePlant({ potR: 0.06, potH: 0.12, count: 26, size: 0.07, height: 0.07 }), 0.11, DESK_TOP, 1.20), 'plantaEstudos', 'surface', 0.07);
 
 /* ---------- modelos 3D reais do Poly Haven ---------- */
 const phUrlMap = {};
@@ -946,8 +1077,8 @@ async function putModel(id, { x, y, z, height, rotY = 0 }) {
   scene.add(wrap); shadowsDirty = true; return wrap;
 }
 const modelJobs = [
-  putModel('potted_plant_02', { x: CAB_X1 + 0.95, y: 1.38, z: 0.12, height: 0.35 }),              // planta da prateleira (35)
-  putModel('potted_plant_04', { x: (NI_X1 + NI_X2) / 2, y: nicheShelves[1] + 0.03, z: 0.15, height: 0.20 }), // planta pequena do nicho
+  putModel('potted_plant_02', { x: CAB_X1 + 0.95, y: 1.38, z: 0.12, height: 0.35 }).then((w) => movable(w, 'plantaPrateleira', 'surface', 0.1)), // planta da prateleira (35)
+  putModel('potted_plant_04', { x: (NI_X1 + NI_X2) / 2, y: nicheShelves[1] + 0.03, z: 0.15, height: 0.20 }).then((w) => movable(w, 'plantaNicho', 'surface', 0.07)), // planta pequena do nicho
 ].map((p) => p.catch((e) => console.warn('Modelo não carregou:', e)));
 
 /* =====================================================================
@@ -995,7 +1126,10 @@ const chairs = [];
 function addChair(spec, x, z, ry, sitYaw) {
   const c = makeChair(spec); c.position.set(x, 0, z); c.rotation.y = ry; scene.add(c);
   const info = { obj: c, x, z, yaw: sitYaw, r: spec.base / 2 };
-  chairs.push(info); interactive(c, 'Sentar', () => sitDown(info)); return c;
+  chairs.push(info); interactive(c, 'Sentar', () => sitDown(info));
+  c.userData.onMove = () => { info.x = c.position.x; info.z = c.position.z; info.yaw = c.rotation.y + (sitYaw - ry); };
+  movable(c, 'cadeira' + (chairs.length - 1), 'floor', spec.base / 2);
+  return c;
 }
 // principal: centralizada no ultrawide; olhos a ~65 cm da tela
 addChair({ base: 0.68, seatW: 0.50, seatD: 0.46, backW: 0.48, backH: 0.55, total: 1.15, headrest: true }, C_X, 0.98, 0, 0);
@@ -1055,12 +1189,18 @@ const lineMat = new THREE.LineBasicMaterial({ color: 0xf0d8b4 });
   const pts = []; for (let i = 0; i <= 32; i++) { const a = Math.PI + (i / 32) * (Math.PI / 2); pts.push(V(DOOR_X2 + Math.cos(a) * 0.8, 0.02, RD + Math.sin(a) * 0.8)); }
   pts.push(V(DOOR_X2, 0.02, RD));
   planMarks.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+}
+const chairMarks = new THREE.Group(); planMarks.add(chairMarks);
+const chairMarkMat = new THREE.LineDashedMaterial({ color: 0x8fd0ff, dashSize: 0.04, gapSize: 0.03 });
+function rebuildChairMarks() {
+  chairMarks.children.forEach((l) => l.geometry.dispose()); chairMarks.clear();
   for (const c of chairs) {
     const cp = []; for (let i = 0; i <= 48; i++) { const a = (i / 48) * Math.PI * 2; cp.push(V(c.x + Math.cos(a) * c.r, 0.02, c.z + Math.sin(a) * c.r)); }
-    planMarks.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cp), new THREE.LineDashedMaterial({ color: 0x8fd0ff, dashSize: 0.04, gapSize: 0.03 })));
-    planMarks.children.at(-1).computeLineDistances();
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cp), chairMarkMat); l.computeLineDistances(); chairMarks.add(l);
   }
+  onLayer(chairMarks, 2);
 }
+rebuildChairMarks();
 onLayer(planMarks, 2);
 
 /* =====================================================================
@@ -1082,7 +1222,9 @@ function blocked(x, z) {
     if (!gap) return true;
     if (z > RD + 1.3 || x < 1.9 + r || x > 3.5 - r) return true;
   }
-  const boxes = obstacles.concat(chairs.map(chairBox));
+  const boxes = obstacles.concat(movables.filter((m) => m.userData.movable.kind === 'floor' && m !== held).map((m) => {
+    const r = m.userData.movable.r * 0.88; return [m.position.x - r, m.position.x + r, m.position.z - r, m.position.z + r];
+  }));
   if (doorAngle < -0.2) { // folha aberta
     const ex = DOOR_X2 - Math.cos(-doorAngle) * 0.8, ez = RD - Math.sin(-doorAngle) * 0.8;
     boxes.push([Math.min(DOOR_X2, ex) - 0.03, Math.max(DOOR_X2, ex) + 0.03, Math.min(RD, ez) - 0.03, RD]);
@@ -1169,6 +1311,8 @@ addEventListener('mouseup', () => { if (dragging && dragMoved < 4) interact(); d
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyF' && started && activeCam === camera) { if (held) dropHeld(); else grab(findTarget().mov); }
+  if (held && (e.code === 'KeyQ' || e.code === 'KeyR')) rotateHeld(e.code === 'KeyQ' ? Math.PI / 12 : -Math.PI / 12);
   const vk = { Digit4: 'porta', Digit5: 'principal', Digit6: 'estudos', Digit7: 'planta', Digit0: null };
   if (e.code in vk) { setView(vk[e.code]); startFromUI(); }
   if (freeMode && e.code === 'Escape' && document.getElementById('wallPanel').classList.contains('hidden')) { freeMode = false; overlay.classList.remove('hidden'); }
@@ -1179,19 +1323,104 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 const raycaster = new THREE.Raycaster(); raycaster.far = 2.6; raycaster.layers.enableAll();
 let focused = null;
 function findTarget() {
-  if (activeCam !== camera) return null;
+  if (activeCam !== camera) return {};
   raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-  for (const h of raycaster.intersectObjects(interactables, true)) {
-    let o = h.object; while (o && !o.userData.action) o = o.parent;
-    if (o) return o;
-  }
-  return null;
+  const h = raycaster.intersectObjects(interactables.concat(movables), true)[0];
+  if (!h) return {};
+  let act = null, mov = null;
+  for (let o = h.object; o; o = o.parent) { if (!act && o.userData.action) act = o; if (!mov && o.userData.movable) mov = o; }
+  return { act, mov };
 }
 function interact() {
   if (!started) return;
-  const t = findTarget(); shadowsDirty = true;
+  if (held) { dropHeld(); return; }
+  const t = findTarget().act; shadowsDirty = true;
   if (t) t.userData.action(); else if (player.seated) standUp();
 }
+
+/* ---------- pegar, carregar, girar e soltar objetos ---------- */
+let held = null, heldRot = 0, supports = [];
+const placeRay = new THREE.Raycaster(); placeRay.far = 3; placeRay.layers.enableAll();
+const downRay = new THREE.Raycaster(); downRay.layers.enableAll();
+const nrm = V();
+const isUnder = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
+function buildSupports(skip) {
+  supports = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || isUnder(o, skip) || isUnder(o, planMarks)) return;
+    const m = o.material;
+    if (m && !Array.isArray(m) && m.transparent && m.opacity < 0.6) return;
+    supports.push(o);
+  });
+}
+const upHit = (h) => h.face && nrm.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.7;
+function grab(o) {
+  if (!o) return;
+  if (player.seated) standUp();
+  held = o; heldRot = o.rotation.y - player.yaw;
+  buildSupports(o);
+}
+function dropHeld() {
+  held = null; saveLayout(); rebuildChairMarks(); shadowsDirty = true;
+}
+function rotateHeld(step) {
+  if (!held) return;
+  if (held.userData.movable.kind === 'floor') heldRot += step; else held.rotation.y += step;
+  held.userData.onMove?.(); shadowsDirty = true;
+}
+function floorFree(x, z, r, self) {
+  if (x < r || x > RW - r || z < r || z > RD - r) return false;
+  if (x < NX + r && z < NZ + r) return false;
+  for (const m of movables) {
+    const mv = m.userData.movable;
+    if (m !== self && mv.kind === 'floor' && Math.hypot(m.position.x - x, m.position.z - z) < mv.r + r - 0.06) return false;
+  }
+  return Math.hypot(player.pos.x - x, player.pos.z - z) > r + RADIUS;
+}
+function updateHeld() {
+  if (activeCam !== camera) { dropHeld(); return; }
+  const mv = held.userData.movable;
+  if (mv.kind === 'floor') {
+    // arrastar: o objeto vai à frente do jogador e desliza quando encosta em algo
+    const d = 0.45 + mv.r;
+    const x = player.pos.x - Math.sin(player.yaw) * d, z = player.pos.z - Math.cos(player.yaw) * d;
+    if (floorFree(x, z, mv.r, held)) held.position.set(x, 0, z);
+    else if (floorFree(x, held.position.z, mv.r, held)) held.position.x = x;
+    else if (floorFree(held.position.x, z, mv.r, held)) held.position.z = z;
+    held.rotation.y = player.yaw + heldRot;
+  } else {
+    // apoiar na superfície para onde a mira aponta (mesa, prateleira, chão…)
+    placeRay.setFromCamera({ x: 0, y: 0 }, camera);
+    let target = null;
+    for (const h of placeRay.intersectObjects(supports, false)) {
+      if (upHit(h)) { target = h.point; break; }
+      // bateu numa parede/lateral: recua um pouco e procura o apoio logo abaixo
+      const q = h.point.clone().addScaledVector(placeRay.ray.direction, -(mv.r + 0.02));
+      downRay.set(q, V(0, -1, 0));
+      const d = downRay.intersectObjects(supports, false).find(upHit);
+      if (d) target = d.point;
+      break;
+    }
+    if (target) held.position.set(target.x, target.y + 0.001, target.z);
+  }
+  held.userData.onMove?.(); shadowsDirty = true;
+}
+function saveLayout() {
+  const o = {};
+  for (const m of movables) {
+    const { id, home } = m.userData.movable, p = m.position;
+    if (Math.abs(p.x - home[0]) + Math.abs(p.y - home[1]) + Math.abs(p.z - home[2]) + Math.abs(m.rotation.y - home[3]) > 1e-4) o[id] = [p.x, p.y, p.z, m.rotation.y];
+  }
+  try { localStorage.setItem('office3d-layout', JSON.stringify(o)); } catch {}
+}
+function resetLayout() {
+  held = null;
+  for (const m of movables) { const h = m.userData.movable.home; m.position.set(h[0], h[1], h[2]); m.rotation.y = h[3]; m.userData.onMove?.(); }
+  try { localStorage.removeItem('office3d-layout'); } catch {}
+  rebuildChairMarks(); shadowsDirty = true;
+}
+document.getElementById('resetBtn').addEventListener('click', (e) => { e.stopPropagation(); resetLayout(); startFromUI(); });
+addEventListener('wheel', (e) => { if (held) rotateHeld(e.deltaY > 0 ? -Math.PI / 24 : Math.PI / 24); }, { passive: true });
 
 /* =====================================================================
    Loop, qualidade gráfica (1/2/3) e inicialização
@@ -1231,11 +1460,20 @@ function update(dt) {
   const targetTilt = winOpen ? 1.15 : 0;
   if (Math.abs(targetTilt - winTilt) > 0.002) { winTilt += (targetTilt - winTilt) * (1 - Math.exp(-5 * dt)); setLouvers(winTilt); shadowsDirty = true; }
   if (Math.abs(targetDoor - doorAngle) > 0.002) shadowsDirty = true;
+  stepAnims(dt);
+  if (held) updateHeld();
 
   if (active && (frameNo++ % 3 === 0)) {
-    focused = findTarget();
-    const lbl = focused ? (focused.userData.label === 'Sentar' && player.seated ? 'Levantar' : focused.userData.label) : '';
-    hintEl.textContent = lbl ? `E — ${lbl}` : '';
+    let lbl = '';
+    if (held) lbl = 'F ou clique — soltar  ·  Q / R ou roda — girar';
+    else {
+      const t = findTarget(); focused = t.act;
+      const parts = [];
+      if (t.act) parts.push('E — ' + (t.act.userData.label === 'Sentar' && player.seated ? 'Levantar' : t.act.userData.label));
+      if (t.mov) parts.push('F — ' + (t.mov.userData.movable.kind === 'floor' ? 'Arrastar' : 'Pegar'));
+      lbl = parts.join('   ·   ');
+    }
+    hintEl.textContent = lbl;
     hintEl.classList.toggle('show', !!lbl); crossEl.classList.toggle('active', !!lbl);
   }
 }
@@ -1335,4 +1573,4 @@ addEventListener('keydown', (e) => {
 });
 setWallColor(localStorage.getItem('office3d-wall') || '#303234');
 
-window.__office = { scene, camera, player, renderer, setView, setWallColor };
+window.__office = { scene, camera, player, renderer, setView, setWallColor, movables, anims, get held() { return held; } };
