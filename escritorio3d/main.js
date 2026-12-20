@@ -690,15 +690,16 @@ boxMM(SX2 - 0.03, SX2, DESK_UNDER - 0.05, DESK_UNDER, SZ1, SZ2, M.metal);
 /* ---------- nicho de canto em zigue-zague (4 níveis, 104–210) ---------- */
 const ZZ = new THREE.Group(); scene.add(ZZ);
 const ZZ_Y = [1.04, 1.30, 1.56, 1.82], ZZ_TOP = 2.10, ZT = 0.018;
+// Uma "fita" contínua em Z: prateleira → painel vertical encostado numa parede → prateleira → painel na outra parede…
+// Os compartimentos ficam abertos para o quarto; o último painel sobe até 2,10 (como no modelo de referência).
 ZZ_Y.forEach((y, i) => {
-  if (i % 2 === 0) boxMM(0, 0.25, y, y + ZT, RD - 0.30, RD, M.blackOak, ZZ);   // prateleira ao longo da parede de estudos
-  else boxMM(0, 0.30, y, y + ZT, RD - 0.25, RD, M.blackOak, ZZ);               // prateleira ao longo da parede inferior
+  const onStudyWall = i % 2 === 0;               // painel acima desta prateleira: parede de estudos (x=0) ou parede inferior (z=RD)
+  if (onStudyWall) boxMM(0, 0.25, y, y + ZT, RD - 0.30, RD, M.blackOak, ZZ);   // 30 ao longo da parede de estudos × 25
+  else boxMM(0, 0.30, y, y + ZT, RD - 0.25, RD, M.blackOak, ZZ);               // 30 ao longo da parede inferior × 25
   const yTop = i < 3 ? ZZ_Y[i + 1] : ZZ_TOP;
-  // painéis verticais alternados → zigue-zague
-  if (i % 2 === 0) boxMM(0, 0.25, y + ZT, yTop, RD - 0.30, RD - 0.30 + ZT, M.blackOak, ZZ);
-  else boxMM(0.30 - ZT, 0.30, y + ZT, yTop, RD - 0.25, RD, M.blackOak, ZZ);
+  if (onStudyWall) boxMM(0, ZT, y + ZT, yTop, RD - 0.30, RD, M.blackOak, ZZ);
+  else boxMM(0, 0.30, y + ZT, yTop, RD - ZT, RD, M.blackOak, ZZ);
 });
-boxMM(0, 0.30, ZZ_TOP - ZT, ZZ_TOP, RD - 0.30, RD, M.blackOak, ZZ);
 
 /* ---------- pegboard 90 × 55 (104–159), 2 cm da parede ---------- */
 const PB_Z1 = RD - 1.35, PB_Z2 = RD - 0.45, PB_Y1 = 1.04, PB_Y2 = 1.59, PB_X = 0.02;
