@@ -30,7 +30,14 @@
     <button data-view="principal">Bancada principal <kbd>5</kbd></button>
     <button data-view="estudos">Bancada de estudos <kbd>6</kbd></button>
     <button data-view="planta">Planta <kbd>7</kbd></button>
+    <button id="wallBtn" title="Cor da parede (tecla C)">Cor da parede <kbd>C</kbd></button>
   </nav>
+  <div id="wallPanel" class="hidden">
+    <div class="wp-head">Cor da parede <button id="wallClose" aria-label="Fechar">×</button></div>
+    <div id="swatches"></div>
+    <label class="wp-custom">Outra cor <input type="color" id="wallCustom" value="#303234"></label>
+    <div class="wp-name" id="wallName"></div>
+  </div>
 
   <div id="overlay" class="hidden">
     <div class="card">
@@ -40,8 +47,9 @@
         <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar</li>
         <li><kbd>Mouse</kbd> olhar em volta</li>
         <li><kbd>Shift</kbd> andar mais rápido</li>
-        <li><kbd>E</kbd> ou clique — interagir (luzes, monitores, PC, persiana, porta, cadeiras)</li>
+        <li><kbd>E</kbd> ou clique — interagir (luzes, monitores, PC, janela, porta, cadeiras)</li>
         <li><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><kbd>7</kbd> vistas: porta · bancada · estudos · planta</li>
+        <li><kbd>C</kbd> escolher a cor da parede</li>
         <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> qualidade gráfica (baixa / média / alta)</li>
         <li><kbd>Esc</kbd> pausar</li>
       </ul>

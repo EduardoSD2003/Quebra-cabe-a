@@ -32,3 +32,14 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px; margin-right: 4p
 #views button.on { border-color: #e9c08e; color: #f6e3c6; }
 #views kbd { margin: 0 0 0 4px; padding: 0 5px; min-width: 0; font-size: 10px; }
 body.plan #crosshair, body.plan #hint { display: none; }
+
+#wallPanel { position: fixed; right: 14px; bottom: 60px; width: 236px; padding: 12px; border-radius: 12px; background: rgba(20,20,22,.88); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(6px); z-index: 13; font-size: 13px; color: #e9e2d6; transition: opacity .15s, transform .15s; }
+#wallPanel.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.wp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-weight: 600; }
+.wp-head button { background: none; border: 0; color: #aaa; font-size: 18px; cursor: pointer; line-height: 1; }
+#swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+#swatches button { aspect-ratio: 1; border-radius: 8px; border: 2px solid rgba(255,255,255,.15); cursor: pointer; }
+#swatches button.on { border-color: #f0d8b4; box-shadow: 0 0 0 2px rgba(240,216,180,.35); }
+.wp-custom { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: #bbb; }
+.wp-custom input { width: 44px; height: 26px; border: 0; background: none; cursor: pointer; }
+.wp-name { margin-top: 8px; font-size: 12px; color: #9a9085; }

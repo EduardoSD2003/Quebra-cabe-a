@@ -379,6 +379,7 @@ const screenMat = (tex, k = 0.8) => std({ color: 0x030303, emissive: 0xffffff, e
 /* =====================================================================
    Helpers de geometria
    ===================================================================== */
+const V2 = (x, y) => new THREE.Vector2(x, y);
 function worldUVBox(geo, w, h, d) {
   const uv = geo.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
   for (let f = 0; f < 6; f++) for (let i = 0; i < 4; i++) { const k = f * 4 + i; uv.setXY(k, uv.getX(k) * dims[f][0], uv.getY(k) * dims[f][1]); }
@@ -444,10 +445,22 @@ W(-T, 2.15, 0, H, RD, RD + T);                  // inferior (215)
 W(2.15, RW, 2.17, H, RD, RD + T);               // acima da porta
 W(-T, 0, 0, H, NZ - T, RD + T);                 // parede de estudos
 // segmento do recuo com a janela (114 × 100, peitoril 95)
-const WIN_Y1 = 0.95, WIN_Y2 = 1.95;
-W(-T, NX, 0, WIN_Y1, NZ - T, NZ);
-W(-T, NX, WIN_Y2, H, NZ - T, NZ);
-W(NX - T, NX, 0, H, -T, NZ);                    // segmento perpendicular do recuo
+// Vão da janela (98 de largura, peitoril 95, topo em arco até 195), recuado da quina para a parede lateral não invadir o vão
+const WIN_X0 = 0.03, WIN_X1 = 1.01, WIN_Y1 = 0.95, WIN_YS = 1.80, WIN_Y2 = 1.95;
+const WIN_CX = (WIN_X0 + WIN_X1) / 2, WIN_HW = (WIN_X1 - WIN_X0) / 2, WIN_S = WIN_Y2 - WIN_YS;
+const WIN_R = (WIN_HW * WIN_HW + WIN_S * WIN_S) / (2 * WIN_S), WIN_CY = WIN_Y2 - WIN_R;
+const WIN_A = Math.acos(WIN_HW / WIN_R);            // ângulo do arranque do arco
+{
+  const sh = new THREE.Shape([V2(-T, 0), V2(NX, 0), V2(NX, H), V2(-T, H)]);
+  const hole = new THREE.Path();
+  hole.moveTo(WIN_X0, WIN_Y1); hole.lineTo(WIN_X1, WIN_Y1); hole.lineTo(WIN_X1, WIN_YS);
+  for (let k = 1; k <= 24; k++) { const a = WIN_A + (Math.PI - 2 * WIN_A) * k / 24; hole.lineTo(WIN_CX + WIN_R * Math.cos(a), WIN_CY + WIN_R * Math.sin(a)); }
+  hole.lineTo(WIN_X0, WIN_Y1);
+  sh.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: false, curveSegments: 24 });
+  const m = new THREE.Mesh(g, M.wall); m.position.z = NZ - T; prep(m); scene.add(m); walls.push(m);
+}
+W(NX - T, NX, 0, H, -T, NZ - T);                // segmento perpendicular do recuo (termina atrás da parede da janela)
 
 // Teto branco #F2F2F2 (camada 1: escondido na vista superior)
 const ceil1 = boxMM(NX - T, RW + T, H, H + 0.12, -T, NZ, M.ceiling);
@@ -459,30 +472,81 @@ const BB = 0.07, BT = 0.015;
 const bb = (x1, x2, z1, z2) => boxMM(x1, x2, 0, BB, z1, z2, M.baseboard, scene, false);
 bb(NX, RW, 0, BT); bb(RW - BT, RW, 0, RD); bb(0, 2.15, RD - BT, RD); bb(0, BT, NZ, RD); bb(0, NX, NZ, NZ + BT); bb(NX, NX + BT, 0, NZ);
 
-/* ---------- janela (114 × 100) e persiana ---------- */
-const WF = 0.04; // caixilho 4 cm
-boxMM(0, NX, WIN_Y1 - 0.02, WIN_Y1, NZ - T, NZ + 0.02, M.baseboard);   // peitoril
-boxMM(0, NX, WIN_Y2 - WF, WIN_Y2, NZ - 0.08, NZ - 0.04, M.frameAlu);
-boxMM(0, NX, WIN_Y1, WIN_Y1 + WF, NZ - 0.08, NZ - 0.04, M.frameAlu);
-boxMM(0, WF, WIN_Y1, WIN_Y2, NZ - 0.08, NZ - 0.04, M.frameAlu);
-boxMM(NX - WF, NX, WIN_Y1, WIN_Y2, NZ - 0.08, NZ - 0.04, M.frameAlu);
-boxMM(NX / 2 - 0.02, NX / 2 + 0.02, WIN_Y1, WIN_Y2, NZ - 0.09, NZ - 0.05, M.frameAlu);
-const glass = new THREE.Mesh(new THREE.PlaneGeometry(NX, WIN_Y2 - WIN_Y1), M.glass);
-glass.position.set(NX / 2, (WIN_Y1 + WIN_Y2) / 2, NZ - 0.07); scene.add(glass);
-
-// Persiana preta 114 × 105, lâminas de 2,5 cm, dentro do vão
-const blinds = new THREE.Group(); scene.add(blinds);
-const BLIND_TOP = WIN_Y2 + 0.05, BLIND_BOTTOM = BLIND_TOP - 1.05;
-boxMM(0.005, NX - 0.005, BLIND_TOP - 0.035, BLIND_TOP, NZ - 0.035, NZ - 0.005, M.slat, blinds);
-const slats = [];
-for (let y = BLIND_TOP - 0.05; y > Math.max(BLIND_BOTTOM, WIN_Y1) + 0.01; y -= 0.0215) {
-  const s = new THREE.Mesh(new THREE.BoxGeometry(NX - 0.02, 0.0015, 0.025), M.slat);
-  s.position.set(NX / 2, y, NZ - 0.02); s.rotation.x = 0.6; prep(s); blinds.add(s); slats.push(s);
+/* ---------- janela de ferro basculante com topo em arco (como nas fotos) ---------- */
+const win = new THREE.Group(); scene.add(win);
+const WZ = NZ - 0.05;                                 // plano do caixilho, dentro da espessura da parede
+const winFrame = std({ color: 0xb8945e, roughness: 0.45, metalness: 0.35 });   // perfil pintado bege/dourado
+const winBar = std({ color: 0x2d3a31, roughness: 0.5, metalness: 0.4 });       // barras internas escuras
+const winClear = new THREE.MeshStandardMaterial({ color: 0xf4f8f8, roughness: 0.05, transparent: true, opacity: 0.12, depthWrite: false });
+const winFrost = new THREE.MeshStandardMaterial({ color: 0xf2f5f4, roughness: 0.35, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+const P = 0.03, PD = 0.045;                           // perfil 3 cm, profundidade 4,5 cm
+const fbar = (x1, x2, y1, y2, mat = winFrame, d = PD) => boxMM(x1, x2, y1, y2, WZ - d / 2, WZ + d / 2, mat, win);
+const pane = (x1, x2, y1, y2, mat = winClear) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, y2 - y1), mat); m.position.set((x1 + x2) / 2, (y1 + y2) / 2, WZ); m.receiveShadow = true; win.add(m); return m; };
+// faixa em arco (concêntrica ao vão)
+function archBand(r1, r2, a0, a1, mat, d = PD) {
+  const sh = new THREE.Shape(), n = 24;
+  for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n; const p = V2(WIN_CX + r2 * Math.cos(a), WIN_CY + r2 * Math.sin(a)); k ? sh.lineTo(p.x, p.y) : sh.moveTo(p.x, p.y); }
+  for (let k = n; k >= 0; k--) { const a = a0 + (a1 - a0) * k / n; sh.lineTo(WIN_CX + r1 * Math.cos(a), WIN_CY + r1 * Math.sin(a)); }
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), mat);
+  m.position.z = WZ - d / 2; prep(m); win.add(m); return m;
 }
-boxMM(0.01, NX - 0.01, WIN_Y1 + 0.005, WIN_Y1 + 0.02, NZ - 0.035, NZ - 0.008, M.slat, blinds);
-for (const x of [0.25, NX - 0.25]) boxMM(x - 0.001, x + 0.001, WIN_Y1 + 0.02, BLIND_TOP - 0.035, NZ - 0.021, NZ - 0.019, M.slat, blinds, false);
-let blindsOpen = true, blindsTilt = 0.6;
-interactive(blinds, 'Abrir/fechar persiana', () => { blindsOpen = !blindsOpen; });
+// requadro externo
+fbar(WIN_X0, WIN_X0 + P, WIN_Y1, WIN_YS + 0.01);
+fbar(WIN_X1 - P, WIN_X1, WIN_Y1, WIN_YS + 0.01);
+fbar(WIN_X0, WIN_X1, WIN_Y1, WIN_Y1 + P);
+archBand(WIN_R - P, WIN_R, WIN_A, Math.PI - WIN_A, winFrame);
+// travessa do arranque do arco
+const YT = WIN_YS - 0.005;
+fbar(WIN_X0, WIN_X1, YT, YT + P);
+// bandeira em arco: vidro jateado, arco interno escuro, montante central e raios
+{
+  const sh = new THREE.Shape(); sh.moveTo(WIN_X0, YT + P); sh.lineTo(WIN_X1, YT + P);
+  for (let k = 0; k <= 24; k++) { const a = WIN_A + (Math.PI - 2 * WIN_A) * k / 24; sh.lineTo(WIN_CX + WIN_R * Math.cos(a), WIN_CY + WIN_R * Math.sin(a)); }
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), winFrost); m.position.z = WZ - 0.005; win.add(m);
+  const ri = WIN_R - 0.085, ai = Math.asin((YT + P - WIN_CY) / (ri - 0.015));
+  archBand(ri - 0.015, ri, ai, Math.PI - ai, winBar, 0.025);
+  fbar(WIN_CX - 0.012, WIN_CX + 0.012, YT + P, WIN_Y2 - P + 0.005);
+  for (const sg of [-1, 1]) {
+    const a = Math.PI / 2 + sg * 0.33, r1 = ri - 0.015, r2 = WIN_R - P;
+    const len = r2 - r1, rm = (r1 + r2) / 2;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.018, len + 0.01, 0.03), winBar);
+    bar.position.set(WIN_CX + rm * Math.cos(a), WIN_CY + rm * Math.sin(a), WZ); bar.rotation.z = a - Math.PI / 2; prep(bar); win.add(bar);
+  }
+}
+// colunas fixas (esquerda estreita, direita) e fiada inferior
+const XL = WIN_X0 + 0.13, XR = WIN_X1 - 0.16, YB = WIN_Y1 + 0.15;
+fbar(XL, XL + P, WIN_Y1, YT);
+fbar(XR - P, XR, WIN_Y1, YT);
+fbar(WIN_X0, WIN_X1, YB, YB + P);
+pane(WIN_X0 + P, XL, WIN_Y1 + P, YB); pane(XL + P, XR - P, WIN_Y1 + P, YB); pane(XR, WIN_X1 - P, WIN_Y1 + P, YB);
+pane(WIN_X0 + P, XL, YB + P, YT); pane(XR, WIN_X1 - P, YB + P, YT);
+// basculante central: 3 vidros que giram no eixo horizontal
+const BX1 = XL + P, BX2 = XR - P, BY1 = YB + P, BY2 = YT;
+fbar(BX1, BX1 + 0.015, BY1, BY2, winBar, 0.03); fbar(BX2 - 0.015, BX2, BY1, BY2, winBar, 0.03);
+const LH = (BY2 - BY1) / 3, LW = BX2 - BX1 - 0.034, louvers = [];
+for (let k = 0; k < 3; k++) {
+  const piv = new THREE.Group(); piv.position.set((BX1 + BX2) / 2, BY1 + LH * (k + 0.5), WZ); win.add(piv);
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.02, LH - 0.025), winFrost); piv.add(g);
+  const e = 0.012, hh = (LH - 0.012) / 2;
+  for (const yy of [-hh, hh]) { const m = new THREE.Mesh(new THREE.BoxGeometry(LW, e, 0.012), winBar); m.position.y = yy; piv.add(prep(m)); }
+  for (const xx of [-LW / 2, LW / 2]) { const m = new THREE.Mesh(new THREE.BoxGeometry(e, LH - 0.012, 0.012), winBar); m.position.x = xx; piv.add(prep(m)); }
+  louvers.push(piv);
+}
+// haste de comando com alça (acompanha a abertura dos vidros)
+const ROD_D = 0.07, rod = new THREE.Group(); win.add(rod);
+const rodX = BX2 - 0.05, rodTop = BY1 + LH * 2.5 + ROD_D, rodBot = BY1 + LH * 0.5 + ROD_D - 0.16;
+boxMM(rodX - 0.004, rodX + 0.004, rodBot, rodTop, WZ - 0.004, WZ + 0.004, winBar, rod);
+const rodLoop = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.004, 6, 16), winBar);
+rodLoop.position.set(rodX, rodBot - 0.016, WZ); rodLoop.rotation.y = Math.PI / 2; prep(rodLoop); rod.add(rodLoop);
+for (const m of win.children) if (m.material === winClear || m.material === winFrost) m.castShadow = false;
+win.traverse((c) => { if (c.isMesh && c.material === winFrost) c.castShadow = false; });
+let winOpen = true, winTilt = 1.15;
+interactive(win, 'Abrir/fechar janela', () => { winOpen = !winOpen; });
+function setLouvers(t) {
+  for (const p of louvers) p.rotation.x = t;
+  rod.position.set(0, ROD_D * Math.cos(t) - ROD_D, ROD_D * Math.sin(t));
+}
+setLouvers(winTilt);
 
 /* ---------- porta (80 × 210 × 3,5, batente 7, abre para dentro) ---------- */
 const DOOR_X1 = 2.22, DOOR_X2 = 3.02, DOOR_H = 2.10;
@@ -935,8 +999,6 @@ function addChair(spec, x, z, ry, sitYaw) {
 }
 // principal: centralizada no ultrawide; olhos a ~65 cm da tela
 addChair({ base: 0.68, seatW: 0.50, seatD: 0.46, backW: 0.48, backH: 0.55, total: 1.15, headrest: true }, C_X, 0.98, 0, 0);
-// estudos: de frente para a bancada de estudos
-addChair({ base: 0.65, seatW: 0.48, seatD: 0.45, backW: 0.45, backH: 0.55, total: 1.05, headrest: false }, 0.86, 1.99, Math.PI / 2 + 0.08, Math.PI / 2);
 
 /* ---------- tapete 150 × 120 × 0,8, cinza #686868, diante da bancada principal ---------- */
 boxMM(C_X - 0.75, C_X + 0.75, 0, 0.008, 0.74, 1.94, M.rug, scene, false);
@@ -946,7 +1008,7 @@ boxMM(C_X - 0.75, C_X + 0.75, 0, 0.008, 0.74, 1.94, M.rug, scene, false);
    ===================================================================== */
 scene.add(new THREE.HemisphereLight(0xfff4e8, 0x4a443d, 0.45));
 
-// Luz natural pela janela (norte), atravessando a persiana
+// Luz natural pela janela (norte), atravessando o caixilho
 const sun = new THREE.DirectionalLight(0xfff0dc, 3.2);
 const sunDir = V(0.28, -0.55, 1).normalize();
 const sunAim = V(0.9, 0.5, 1.9);
@@ -1109,7 +1171,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') interact();
   const vk = { Digit4: 'porta', Digit5: 'principal', Digit6: 'estudos', Digit7: 'planta', Digit0: null };
   if (e.code in vk) { setView(vk[e.code]); startFromUI(); }
-  if (freeMode && e.code === 'Escape') { freeMode = false; overlay.classList.remove('hidden'); }
+  if (freeMode && e.code === 'Escape' && document.getElementById('wallPanel').classList.contains('hidden')) { freeMode = false; overlay.classList.remove('hidden'); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -1166,11 +1228,9 @@ function update(dt) {
   const targetDoor = doorOpen ? -1.45 : 0;
   doorAngle += (targetDoor - doorAngle) * (1 - Math.exp(-5 * dt));
   doorPivot.rotation.y = doorAngle;
-  const targetTilt = blindsOpen ? 0.6 : 1.5;
-  blindsTilt += (targetTilt - blindsTilt) * (1 - Math.exp(-5 * dt));
-  for (const s of slats) s.rotation.x = blindsTilt;
-  if (Math.abs(targetDoor - doorAngle) > 0.002 || Math.abs(targetTilt - blindsTilt) > 0.002) shadowsDirty = true;
-  sun.intensity = 0.3 + 2.9 * Math.max(0, (1.5 - blindsTilt) / 0.9);
+  const targetTilt = winOpen ? 1.15 : 0;
+  if (Math.abs(targetTilt - winTilt) > 0.002) { winTilt += (targetTilt - winTilt) * (1 - Math.exp(-5 * dt)); setLouvers(winTilt); shadowsDirty = true; }
+  if (Math.abs(targetDoor - doorAngle) > 0.002) shadowsDirty = true;
 
   if (active && (frameNo++ % 3 === 0)) {
     focused = findTarget();
@@ -1232,4 +1292,47 @@ document.getElementById('loading').remove();
 overlay.classList.remove('hidden');
 loop();
 
-window.__office = { scene, camera, player, renderer, setView };
+/* =====================================================================
+   Cor da parede (painel + tecla C), salva no navegador
+   ===================================================================== */
+const WALL_COLORS = [
+  ['Grafite urbano (projeto)', '#303234'], ['Preto fosco', '#1c1c1d'], ['Cinza chumbo', '#4a4d51'],
+  ['Cinza concreto', '#8a8c8e'], ['Branco gelo', '#e9e7e2'], ['Off-white', '#ddd5c8'],
+  ['Areia', '#c9b79c'], ['Fendi', '#a8998a'], ['Terracota', '#a5603f'], ['Verde sálvia', '#7f8f7a'],
+  ['Verde musgo', '#4f5a43'], ['Azul petróleo', '#1f3a44'], ['Azul marinho', '#1e2a3e'], ['Azul acinzentado', '#6e7f8d'], ['Vinho', '#5a2a30'],
+];
+const wallPanel = document.getElementById('wallPanel');
+const swatchBox = document.getElementById('swatches');
+const wallCustom = document.getElementById('wallCustom');
+const wallName = document.getElementById('wallName');
+function setWallColor(hex, name) {
+  M.wall.color.set(hex);
+  wallCustom.value = hex;
+  const known = WALL_COLORS.find(([, c]) => c.toLowerCase() === hex.toLowerCase());
+  wallName.textContent = name || (known ? known[0] : 'Personalizada') + ' · ' + hex.toUpperCase();
+  if (name) wallName.textContent = name + ' · ' + hex.toUpperCase();
+  swatchBox.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.c.toLowerCase() === hex.toLowerCase()));
+  try { localStorage.setItem('office3d-wall', hex); } catch {}
+}
+for (const [name, c] of WALL_COLORS) {
+  const b = document.createElement('button');
+  b.style.background = c; b.title = name; b.dataset.c = c;
+  b.addEventListener('click', () => setWallColor(c, name));
+  swatchBox.appendChild(b);
+}
+wallCustom.addEventListener('input', () => setWallColor(wallCustom.value));
+function toggleWallPanel(show = wallPanel.classList.contains('hidden')) {
+  wallPanel.classList.toggle('hidden', !show);
+  document.getElementById('wallBtn').classList.toggle('on', show);
+  if (show && locked) { freeMode = true; document.exitPointerLock(); } // libera o mouse para clicar nas cores
+  if (show) startFromUI();
+}
+document.getElementById('wallBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleWallPanel(); });
+document.getElementById('wallClose').addEventListener('click', () => toggleWallPanel(false));
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyC' && document.activeElement !== wallCustom) toggleWallPanel();
+  if (e.code === 'Escape' && !wallPanel.classList.contains('hidden')) toggleWallPanel(false);
+});
+setWallColor(localStorage.getItem('office3d-wall') || '#303234');
+
+window.__office = { scene, camera, player, renderer, setView, setWallColor };
