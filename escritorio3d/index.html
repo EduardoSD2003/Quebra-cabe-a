@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Escritório 3D</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="loading">
+    <div class="box">
+      <div>Carregando texturas e modelos reais…</div>
+      <div class="bar"><i></i></div>
+      <div class="pct">conectando…</div>
+      <div class="note">Na primeira vez demora um pouco; depois fica no cache do navegador.</div>
+    </div>
+  </div>
+  <div id="quality"></div>
+  <nav id="views">
+    <button data-view="andar">Andar</button>
+    <button data-view="porta">Vista da porta <kbd>4</kbd></button>
+    <button data-view="principal">Bancada principal <kbd>5</kbd></button>
+    <button data-view="estudos">Bancada de estudos <kbd>6</kbd></button>
+    <button data-view="planta">Planta <kbd>7</kbd></button>
+  </nav>
+
+  <div id="overlay" class="hidden">
+    <div class="card">
+      <h1>Home Office</h1>
+      <p class="sub">Clique para explorar o ambiente</p>
+      <ul>
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> andar</li>
+        <li><kbd>Mouse</kbd> olhar em volta</li>
+        <li><kbd>Shift</kbd> andar mais rápido</li>
+        <li><kbd>E</kbd> ou clique — interagir (luzes, monitores, PC, persiana, porta, cadeiras)</li>
+        <li><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd><kbd>7</kbd> vistas: porta · bancada · estudos · planta</li>
+        <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> qualidade gráfica (baixa / média / alta)</li>
+        <li><kbd>Esc</kbd> pausar</li>
+      </ul>
+      <p class="touch">Madeira, parede, tapete, plantas e vista externa: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0).</p>
+    </div>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
