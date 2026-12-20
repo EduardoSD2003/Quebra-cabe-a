@@ -702,7 +702,8 @@ for (let i = 0; i < 4; i++) {
   boxMM(x1 - hinge, x2 - hinge, CAB_Y1 + 0.0015, CAB_Y2 - 0.0015, -0.018, 0, M.blackOak, pv);
   const hx = (i % 2 === 0 ? x2 - 0.09 : x1 + 0.09) - hinge; // puxadores perto das juntas centrais de cada par
   boxMM(hx - 0.06, hx + 0.06, CAB_Y1 + 0.03, CAB_Y1 + 0.04, 0, 0.02, M.metal, pv);
-  toggler(pv, 'ry', i % 2 === 0 ? -1.75 : 1.75, 'Abrir/fechar armário');
+  // abre 80°: as portas do meio dividem a mesma lateral (puxadores frente a frente) e a última fica junto à parede
+  toggler(pv, 'ry', (i % 2 === 0 ? -1 : 1) * 80 * DEG, 'Abrir/fechar armário');
 }
 
 /* ---------- nicho suspenso esquerdo 35 × 95 × 30 (135–230), 3 compartimentos ---------- */
