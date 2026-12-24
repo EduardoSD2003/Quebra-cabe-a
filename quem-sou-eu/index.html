@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tá na Testa! — quem sou eu? online</title>
+<meta name="description" content="Jogo de quem sou eu para jogar no navegador com os amigos.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body data-screen="home">
+
+<div id="stage">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="labels"></div>
+  <div id="flash" aria-hidden="true"></div>
+</div>
+
+<header id="topbar">
+  <span id="roundInfo"></span>
+  <p id="banner" role="status" aria-live="polite"></p>
+  <div class="tools">
+    <span id="clock" hidden></span>
+    <button id="micBtn" type="button" aria-pressed="false">Ligar voz</button>
+    <button id="soundBtn" type="button" aria-pressed="true">Som</button>
+    <button id="leaveBtn" type="button">Sair</button>
+  </div>
+</header>
+
+<main id="home" class="panel">
+  <h1>Tá na Testa!</h1>
+  <p class="lead">Todo mundo vê a sua carta, menos você. Pergunte, derrube as opções e descubra quem você é.</p>
+  <form id="homeForm" autocomplete="off">
+    <label for="name">Seu nome</label>
+    <input id="name" maxlength="16" required placeholder="Como te chamam?">
+    <fieldset><legend>Seu fantoche</legend><div id="looks" class="choices"></div><div id="colors" class="choices"></div></fieldset>
+    <button id="createBtn" class="primary" type="submit" value="create">Criar mesa</button>
+    <div class="join">
+      <label for="code">Já tem um código?</label>
+      <div class="row"><input id="code" maxlength="5" placeholder="ABCDE" spellcheck="false" autocapitalize="characters"><button id="joinBtn" type="submit" value="join">Entrar</button></div>
+    </div>
+    <p id="homeError" class="error" role="alert"></p>
+  </form>
+</main>
+
+<section id="lobby" class="panel" aria-label="Preparar a partida">
+  <h2>Chame a turma</h2>
+  <div class="row invite"><output id="roomCode"></output><button id="copyBtn" type="button" class="primary">Copiar convite</button></div>
+  <ul id="playerList"></ul>
+  <fieldset id="settings">
+    <legend>Baralhos</legend>
+    <div id="packs" class="choices"></div>
+    <div id="customBox" hidden>
+      <label for="custom">Suas cartas, uma por linha (mínimo 12)</label>
+      <textarea id="custom" rows="5" placeholder="Tia Lúcia&#10;Professor Carlos&#10;O cachorro do vizinho"></textarea>
+    </div>
+    <div class="row two">
+      <label>Tempo por vez<select id="turnSec"><option value="0">Sem limite</option><option value="30">30 s</option><option value="60">1 min</option><option value="90">1 min 30</option><option value="120">2 min</option></select></label>
+      <label>Rodadas<select id="rounds"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>7</option><option>10</option></select></label>
+    </div>
+  </fieldset>
+  <p id="lobbyHint" class="hint"></p>
+  <button id="startBtn" type="button" class="primary">Começar</button>
+</section>
+
+<section id="dock" aria-label="Seu tabuleiro">
+  <div id="controls">
+    <form id="askForm" autocomplete="off"><input id="question" maxlength="120" aria-label="Sua pergunta" placeholder="Escreva ou fale: eu sou um animal?"><button type="submit">Perguntar</button></form>
+    <div id="answerBtns" role="group" aria-label="Responder"><button type="button" data-v="yes">Sim</button><button type="button" data-v="no">Não</button><button type="button" data-v="maybe">Mais ou menos</button></div>
+    <button id="guessBtn" type="button" class="primary">Já sei quem sou!</button>
+    <button id="passBtn" type="button">Passar a vez</button>
+    <button id="skipBtn" type="button">Pular esta pessoa</button>
+    <button id="notesBtn" type="button" aria-expanded="false">Minhas perguntas</button>
+    </div>
+  <div id="emotes" role="group" aria-label="Reações"></div>
+  <div id="notes" hidden></div>
+  <div id="board"></div>
+</section>
+
+<section id="results" class="panel" aria-label="Placar">
+  <h2 id="resTitle"></h2>
+  <ol id="scores"></ol>
+  <div class="row"><button id="nextBtn" type="button" class="primary"></button><button id="toLobbyBtn" type="button">Mudar baralhos</button></div>
+  <p id="resHint" class="hint"></p>
+</section>
+
+<dialog id="confirm"><p id="confirmText"></p><div class="row"><button id="confirmYes" class="primary" type="button">É isso!</button><button id="confirmNo" type="button">Pensar mais</button></div></dialog>
+<div id="toast" role="status"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
