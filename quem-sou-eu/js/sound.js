@@ -29,6 +29,9 @@ const SOUNDS = {
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => { tone(f, i * .13, .35); tone(f / 2, i * .13, .3, { type: 'square', vol: .04 }); }),
   inflate: () => tone(120, 0, .9, { type: 'sawtooth', vol: .07, to: 700 }),
   pop: () => { noise(0, .35, .9, 2600); tone(200, 0, .3, { vol: .3, to: 40 }); [392, 370, 330, 262].forEach((f, i) => tone(f, .5 + i * .22, .3, { type: 'sawtooth', vol: .05 })); },
+  join: () => { tone(440, 0, .12, { vol: .1 }); tone(587, .09, .2, { vol: .1 }); },
+  leave: () => { tone(440, 0, .12, { vol: .08 }); tone(330, .09, .2, { vol: .08 }); },
+  deal: () => { for (let i = 0; i < 12; i++) noise(.3 + i * .06, .05, .14, 1800); },
   bonk: () => tone(320, 0, .14, { vol: .2, to: 110 }),
 };
 export const play = (name) => { if (on) try { SOUNDS[name](); } catch { /* sem áudio */ } };

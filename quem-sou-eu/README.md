@@ -21,6 +21,11 @@ a sua carta, menos você.
 - **Partida:** depois da última rodada escolhida na sala. Vence quem tiver mais
   pontos; empate divide a vitória.
 
+## Se estiver lento
+
+O jogo ajusta a qualidade sozinho. Em Opções (ícone no canto de cima) dá para
+escolher Alto, Médio, Leve ou Sem 3D.
+
 ## Como funciona
 
 - Não há servidor nem cadastro. O navegador de quem cria a mesa comanda a
@@ -50,11 +55,17 @@ js/packs.js   baralhos (fácil de editar: "emoji Nome|emoji Nome")
 js/game.js    regras
 js/net.js     conexão entre os jogadores
 js/voice.js   chat de voz
-js/scene.js   mesa em 3D
+js/scene.js   mesa em 3D: câmera, luz de vez, ponteiro
+js/room.js    a sala: móveis, janela, lareira, objetos da mesa
+js/flat.js    a mesma mesa sem 3D, para navegador sem WebGL
 js/rack.js    o seu suporte de cartas em degraus
 js/puppet.js  fantoches (modelos em models/, de Quaternius, CC0)
 js/cards.js   cartas criadas por você; js/gallery.js é a tela delas
 js/bots.js    bots; js/questions.js é o que eles sabem de cada carta
-js/main.js    interface
+js/art.js     desenho das cartas; js/kit.js é a carta em 3D
+js/theme.js   cores dos baralhos e personalidade dos fantoches
+js/main.js    ponto de partida; telas em home, lobby, play e results.js
+img/          miniaturas dos fantoches
 test/         testes: node --test quem-sou-eu/test/*.test.js
+              lab.html mostra a cena sozinha, sem rede
 ```

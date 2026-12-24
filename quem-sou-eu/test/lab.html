@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- Laboratório visual: a cena sem rede. No console: show('play', 5), S.pop('yeti'), S.confetti('sapo', true)… -->
+<meta charset="utf-8"><title>Laboratório da cena</title>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@600;800;900&display=swap" rel="stylesheet">
+<style>body{margin:0;height:100vh;overflow:hidden}#stage{position:absolute;inset:0}canvas{width:100%;height:100%;display:block}#labels{position:absolute;inset:0;pointer-events:none}.tag,.bubble{position:absolute;left:0;top:0}#board{position:absolute;left:max(0px,calc(50% - 360px));width:min(720px,100vw);bottom:90px;height:44vh}#board button{position:absolute;opacity:0}</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<div id="stage"><canvas id="scene"></canvas><div id="labels"></div></div><div id="board"></div>
+<script type="module">
+import { Scene } from '../js/scene.js';
+import { LOOKS, COLORS, PACKS } from '../js/packs.js';
+await document.fonts.load('900 40px Grandstander');
+const board = document.getElementById('board'), cards = PACKS[0].cards.slice(0, 24);
+const S = window.S = new Scene(document.getElementById('scene'), document.getElementById('labels'), board);
+S.setQuality('alta');
+board.replaceChildren(...cards.map(() => document.createElement('button')));
+S.rack.deal(cards, [...board.children]); S.rack.state(new Set([2, 9, 13, 18]), null);
+window.show = (mode, n = 4, from = 0, x = {}) => S.set(Array.from({ length: n }, (_, i) => LOOKS[(from + i) % 12]).map((l, i) => ({
+  id: l.id, look: { type: l.id, color: COLORS[(i * 3 + from) % 8] }, name: l.name, cardKey: mode === 'home' ? 'q' : l.id + (x.c || ''), card: mode === 'home' ? null : cards[i + 4], up: 1 - i * .12, ...x,
+})), { mode, turn: x.turn || null, top: 60 });
+show('play', 4);
+</script>
