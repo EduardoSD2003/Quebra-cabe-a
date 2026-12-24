@@ -8,8 +8,10 @@ export const MIN_CUSTOM = 12;
 const DRUM_MS = 2800;
 const BOT_NAMES = ['Tico', 'Pipoca', 'Fubá', 'Jujuba', 'Paçoca', 'Bisteca', 'Quindim'];
 const RESULT_MS = 4600;
+const NEXT_ROUND_MS = 12000; // tempo para ver o placar; depois a próxima rodada começa sozinha
 const SKIP_GONE_MS = 10000;  // vez de quem caiu é pulada depois disso
 const DROP_GONE_MS = 45000;  // e depois disso não seguramos mais a rodada
+const LAST_POINTS = 5;       // para quem sobra quando todos os outros erram
 const TURN_OPTIONS = [0, 30, 60, 90, 120];
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -209,12 +211,12 @@ export class Game {
   nextRound() {
     const s = this.s;
     if (this.whyCantStart()) return false;
-    s.players = s.players.filter((p) => p.connected);
+    s.players = s.players.filter((p) => this.present(p)); // queda rápida não tira ninguém da partida
     s.round++;
     s.boardKey++;
     s.board = this.shuffle(this.pool()).slice(0, BOARD_SIZE);
     const deal = this.shuffle(s.board.map((_, i) => i));
-    s.players.forEach((p, i) => Object.assign(p, { card: deal[i], solved: false, turns: 0, down: [], notes: [], wrong: [], gained: 0 }));
+    s.players.forEach((p, i) => Object.assign(p, { card: deal[i], solved: false, out: false, last: false, turns: 0, down: [], notes: [], gained: 0 }));
     s.guess = null;
     this.startTurn(s.players[(s.round - 1) % s.players.length].id);
     return true;
@@ -224,10 +226,10 @@ export class Game {
     const s = this.s;
     Object.assign(s, { phase: 'lobby', board: [], round: 0, turn: null, deadline: null, question: null, answers: {}, guess: null });
     s.players = s.players.filter((p) => p.connected);
-    for (const p of s.players) Object.assign(p, { card: null, solved: false, down: [], notes: [], score: 0 });
+    for (const p of s.players) Object.assign(p, { card: null, solved: false, out: false, last: false, down: [], notes: [], score: 0 });
   }
 
-  playing(p) { return p.card !== null && !p.solved; }
+  playing(p) { return p.card !== null && !p.solved && !p.out; }
   present(p) { return p.connected || this.now() - p.goneAt < DROP_GONE_MS; }
 
   findNext() {
@@ -243,23 +245,31 @@ export class Game {
   startTurn(id) {
     const s = this.s;
     s.question = null; s.answers = {}; s.guess = null;
+    s.phase = 'turn';
     if (this.checkRoundEnd()) return;
     const p = this.player(id) || s.players.find((x) => this.playing(x));
-    s.phase = 'turn';
     s.turn = p.id;
     p.turns++;
     s.deadline = s.settings.turnSec ? this.now() + s.settings.turnSec * 1000 : null;
   }
 
-  // A rodada acaba quando sobra no máximo uma pessoa sem descobrir a carta.
+  // Fim da rodada: quando sobra no máximo uma pessoa jogando (as outras acertaram,
+  // erraram ou foram embora). Se ninguém acertou, quem sobrou vence.
+  // Fim da partida: quando termina a última rodada.
   checkRoundEnd() {
     const s = this.s;
-    if (!['turn', 'drum', 'result'].includes(s.phase) && s.phase !== 'lobby' && s.phase !== 'roundEnd') return false;
-    if (s.phase === 'lobby' && !s.board.length) return false;
-    if (s.phase === 'drum' || (s.phase === 'result' && s.guess && this.now() < s.deadline)) return false;
-    if (s.players.filter((p) => this.playing(p) && this.present(p)).length > 1) return false;
+    if (s.phase !== 'turn' && s.phase !== 'result') return false;
+    if (s.phase === 'result' && s.guess && this.now() < s.deadline) return false;
+    const left = s.players.filter((p) => this.playing(p) && this.present(p));
+    if (left.length > 1) return false;
+    if (left.length === 1 && !s.players.some((p) => p.solved)) {
+      left[0].last = true;
+      left[0].gained = LAST_POINTS;
+      left[0].score += LAST_POINTS;
+    }
     s.phase = s.round >= s.settings.rounds ? 'gameEnd' : 'roundEnd';
-    s.turn = null; s.deadline = null; s.guess = null;
+    s.turn = null; s.guess = null; s.question = null; s.answers = {};
+    s.deadline = s.phase === 'roundEnd' ? this.now() + NEXT_ROUND_MS : null;
     return true;
   }
 
@@ -278,13 +288,13 @@ export class Game {
         p.gained = 5 + Math.max(0, 6 - p.turns); // quanto antes, mais pontos
         p.score += p.gained;
       } else {
-        p.score = Math.max(0, p.score - 1);
-        p.wrong.push(s.guess.card);
+        p.out = true; // errou: fora até a próxima rodada
         if (!p.down.includes(s.guess.card)) p.down.push(s.guess.card);
       }
       s.phase = 'result'; s.deadline = t + RESULT_MS;
       return true;
     }
+    if (s.phase === 'roundEnd' && t >= s.deadline) return this.nextRound(); // se faltar gente, espera
     if (s.phase === 'result' && t >= s.deadline) { this.startTurn(this.findNext()); return true; }
     if (s.phase === 'turn') {
       const p = this.player(s.turn);
@@ -313,9 +323,9 @@ export class Game {
       down: me?.down || [], notes: me?.notes || [],
       players: s.players.map((p) => ({
         id: p.id, name: p.name, look: p.look, score: p.score, connected: p.connected,
-        solved: p.solved, inRound: p.card !== null, peer: p.peer, mic: p.mic, bot: !!p.bot,
+        solved: p.solved, out: !!p.out, last: !!p.last, inRound: p.card !== null, peer: p.peer, mic: p.mic, bot: !!p.bot,
         gained: p.gained || 0, up: s.board.length - p.down.length,
-        card: p.card !== null && (p.id !== id || p.solved || over) ? p.card : null,
+        card: p.card !== null && (p.id !== id || p.solved || p.out || over) ? p.card : null,
       })),
     };
   }

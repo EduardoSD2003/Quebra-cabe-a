@@ -10,9 +10,16 @@ a sua carta, menos você.
 3. Na sua vez, faça uma pergunta de sim ou não, por voz ou escrita. Os outros respondem.
 4. Toque nas cartas que não podem ser você para derrubá-las.
 5. Já sabe? Arrisque. Acertar vale de 5 a 10 pontos (mais cedo vale mais);
-   errar custa 1 ponto e o seu fantoche estoura.
+   errar estoura o seu fantoche e tira você da rodada.
 
-A rodada termina quando só falta uma pessoa descobrir.
+## Quando termina
+
+- **Rodada:** quando sobra no máximo uma pessoa jogando. Quem acerta ou erra não
+  joga mais naquela rodada. Se todos os outros erraram ou saíram, quem sobrou
+  vence e ganha 5 pontos. Com duas pessoas, o primeiro palpite sempre decide.
+  A próxima começa sozinha depois de 12 segundos no placar.
+- **Partida:** depois da última rodada escolhida na sala. Vence quem tiver mais
+  pontos; empate divide a vitória.
 
 ## Como funciona
 
@@ -44,6 +51,7 @@ js/game.js    regras
 js/net.js     conexão entre os jogadores
 js/voice.js   chat de voz
 js/scene.js   mesa em 3D
+js/rack.js    o seu suporte de cartas em degraus
 js/puppet.js  fantoches (modelos em models/, de Quaternius, CC0)
 js/cards.js   cartas criadas por você; js/gallery.js é a tela delas
 js/bots.js    bots; js/questions.js é o que eles sabem de cada carta

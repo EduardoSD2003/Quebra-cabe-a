@@ -1,21 +1,13 @@
 // A mesa em 3D: fantoches, cartas na testa e efeitos.
 import * as THREE from 'three';
 import { Puppet } from './puppet.js';
-import { canvasTexture } from './cardface.js';
+import { Rack } from './rack.js';
+import { canvasTexture, cardTexture, flat, mesh } from './cardface.js';
 
 const { Vector3, Color } = THREE;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp = (a, b, k) => a + (b - a) * k;
 
-const flat = (color, roughness = .6) => new THREE.MeshStandardMaterial({ color, roughness });
-
-function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  parent.add(m);
-  return m;
-}
 const ball = new THREE.SphereGeometry(1, 32, 24);
 const lump = (mat, parent, x, y, z, sx, sy = sx, sz = sx) => {
   const m = mesh(ball, mat, parent, x, y, z);
@@ -27,9 +19,11 @@ const SEAT = .46; // altura do banquinho
 
 // ---------------- cena ----------------
 export class Scene {
-  constructor(canvas, labels) {
+  constructor(canvas, labels, board) {
     this.canvas = canvas; this.labels = labels;
+    if (board) this.rack = new Rack(board);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.autoClear = false;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -61,7 +55,7 @@ export class Scene {
     if (this.pace < .04) return;
     this.pace = .016;
     this.quality = (this.quality || 0) + 1;
-    if (this.quality === 2) this.scene.traverse((o) => { if (o.isSpotLight) o.castShadow = false; });
+    if (this.quality === 2) for (const s of [this.scene, this.rack?.scene]) s?.traverse((o) => { if (o.isLight) o.castShadow = false; });
     this.resize();
   }
 
@@ -86,8 +80,8 @@ export class Scene {
         for (let k = 0; k < 14; k++) g.fillRect(i * 64 + Math.random() * 60, 0, 1.5, 512);
       }
     });
-    planks.wrapS = planks.wrapT = THREE.RepeatWrapping; planks.repeat.set(5, 3);
-    const floor = mesh(new THREE.PlaneGeometry(30, 18), new THREE.MeshStandardMaterial({ map: planks, roughness: .8 }), s);
+    planks.wrapS = planks.wrapT = THREE.RepeatWrapping; planks.repeat.set(8, 3);
+    const floor = mesh(new THREE.PlaneGeometry(46, 18), new THREE.MeshStandardMaterial({ map: planks, roughness: .8 }), s);
     floor.rotation.x = -Math.PI / 2;
 
     // parede de azulejo e lambri
@@ -100,11 +94,11 @@ export class Scene {
       for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 2); g.beginPath(); g.ellipse(0, -34, 13, 30, 0, 0, 7); g.fill(); }
       g.restore();
     });
-    tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(26, 8);
-    mesh(new THREE.PlaneGeometry(26, 8), new THREE.MeshStandardMaterial({ map: tiles, roughness: .5 }), s, 0, 4, -5.6);
+    tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(46, 8);
+    mesh(new THREE.PlaneGeometry(46, 8), new THREE.MeshStandardMaterial({ map: tiles, roughness: .5 }), s, 0, 4, -5.6);
     const wood = flat('#5b321c', .7);
-    mesh(new THREE.BoxGeometry(26, 1.3, .12), wood, s, 0, .65, -5.54);
-    mesh(new THREE.BoxGeometry(26, .1, .24), flat('#7a4627', .6), s, 0, 1.33, -5.5);
+    mesh(new THREE.BoxGeometry(46, 1.3, .12), wood, s, 0, .65, -5.54);
+    mesh(new THREE.BoxGeometry(46, .1, .24), flat('#7a4627', .6), s, 0, 1.33, -5.5);
 
     // janela com noite estrelada
     const night = canvasTexture(256, 256, (g) => {
@@ -127,16 +121,43 @@ export class Scene {
       for (let i = 0; i < 16; i += 2) { g.fillRect(i * 64, 0, 64, 1024); g.fillRect(0, i * 64, 1024, 64); }
     });
     const clothMat = new THREE.MeshStandardMaterial({ map: cloth, roughness: .95 });
-    mesh(new THREE.CylinderGeometry(2.05, 2.05, .06, 64), [flat('#c63d2f', .95), clothMat, clothMat], s, 0, .98, 0);
-    mesh(new THREE.CylinderGeometry(2.07, 2.2, .34, 64, 1, true), flat('#c24a3c', .95), s, 0, .82, 0);
-    mesh(new THREE.CylinderGeometry(.3, .5, .9, 24), wood, s, 0, .4, 0);
+    // Mesa comprida: redonda do lado dos outros e chegando até você.
+    const top = new THREE.Shape();
+    top.moveTo(3.5, -8); top.lineTo(2.9, 0); top.absellipse(0, 0, 2.9, 2.05, 0, Math.PI, false); top.lineTo(-3.5, -8);
+    const boards = canvasTexture(512, 512, (g) => {
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = `hsl(${19 + i} 42% ${25 + (i % 2) * 2}%)`; g.fillRect(0, i * 128, 512, 126);
+        g.fillStyle = 'rgba(0,0,0,.09)';
+        for (let k = 0; k < 16; k++) g.fillRect(0, i * 128 + Math.random() * 124, 512, 1 + Math.random() * 2);
+      }
+    });
+    boards.wrapS = boards.wrapT = THREE.RepeatWrapping; boards.repeat.set(.4, .4);
+    const table = mesh(new THREE.ExtrudeGeometry(top, { depth: .16, bevelSize: .04, bevelThickness: .04, bevelSegments: 3, curveSegments: 40 }),
+      [new THREE.MeshStandardMaterial({ map: boards, roughness: .6 }), flat('#4a2918', .6)], s, 0, .8, 0);
+    table.rotation.x = -Math.PI / 2;
+    mesh(new THREE.CylinderGeometry(.4, .7, .8, 24), wood, s, 0, .4, 0);
+    mesh(new THREE.CylinderGeometry(1.05, 1.05, .015, 64), clothMat, s, 0, 1.01, .25);
+
+    // seta que aponta de quem é a vez
+    const arrowShape = (k) => {
+      const a = new THREE.Shape();
+      [[-.17, -.5], [.17, -.5], [.17, 0], [.46, 0], [0, .56], [-.46, 0], [-.17, 0]].forEach(([x, y], i) => {
+        const dx = Math.sign(x) * k, dy = y > 0 ? k * 1.6 : -k; i ? a.lineTo(x + dx, y + dy) : a.moveTo(x + dx, y + dy);
+      });
+      return new THREE.ExtrudeGeometry(a, { depth: .06, bevelSize: .015, bevelThickness: .015, bevelSegments: 2 }).rotateX(Math.PI / 2);
+    };
+    this.arrow = new THREE.Group(); this.arrow.position.set(0, 1.1, .25); this.arrow.scale.set(1.1, 1, 1.45);
+    mesh(arrowShape(.07), flat('#fff4dc', .8), this.arrow);
+    mesh(arrowShape(0), flat('#d33f30', .45), this.arrow, 0, .07);
+    mesh(new THREE.CylinderGeometry(.1, .12, .06, 24), flat('#f2c14e', .3), this.arrow, 0, .11, -.05);
+    s.add(this.arrow);
 
     // tigela de pipoca e copos
-    const bowl = mesh(new THREE.SphereGeometry(.4, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), flat('#3f7fae', .35), s, 0, 1.24, .75);
+    const bowl = mesh(new THREE.SphereGeometry(.4, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), flat('#3f7fae', .35), s, 1.75, 1.24, .55);
     bowl.scale.y = .6; bowl.material.side = THREE.DoubleSide;
     const corn = flat('#fff1c4', .9);
-    for (let i = 0; i < 46; i++) { const a = Math.random() * 7, r = Math.sqrt(Math.random()) * .33; lump(corn, s, Math.cos(a) * r, 1.23 + (.33 - r) * .3, .75 + Math.sin(a) * r, .06 + Math.random() * .03); }
-    [[-1.0, .55, '#e8912f'], [.95, .7, '#8fbf4d'], [1.0, -.65, '#c8453a'], [-.95, -.7, '#e8c13a']].forEach(([x, z, c]) => {
+    for (let i = 0; i < 46; i++) { const a = Math.random() * 7, r = Math.sqrt(Math.random()) * .33; lump(corn, s, 1.75 + Math.cos(a) * r, 1.23 + (.33 - r) * .3, .55 + Math.sin(a) * r, .06 + Math.random() * .03); }
+    [[-1.7, .75, '#e8912f'], [1.3, -.1, '#8fbf4d'], [2.35, .35, '#c8453a'], [-1.35, .1, '#e8c13a']].forEach(([x, z, c]) => {
       const m = new THREE.MeshPhysicalMaterial({ color: c, roughness: .15, transparent: true, opacity: .85 });
       mesh(new THREE.CylinderGeometry(.12, .09, .28, 20), m, s, x, 1.15, z);
     });
@@ -157,14 +178,15 @@ export class Scene {
   }
 
   // people: [{ id, look, name, sub, cardKey, card, turn, off, crown, bubble }]
+  // play: em jogo, com o seu suporte de cartas embaixo; turn: id de quem joga (ou 'me').
   // side: fração da largura coberta por um painel à esquerda; rise: idem, embaixo.
-  set(people, { side = 0, rise = 0 } = {}) {
-    this.side = side; this.rise = rise;
+  set(people, { side = 0, rise = 0, play = false, turn = null } = {}) {
+    this.side = side; this.rise = rise; this.play = play; this.turnId = turn;
     const ids = new Set(people.map((p) => p.id));
     for (const [id, p] of this.puppets) if (!ids.has(id)) { this.drop(p); this.puppets.delete(id); }
     const n = people.length;
     // Lugares igualmente espaçados na largura, para nenhuma carta cobrir a do vizinho.
-    const wide = Math.min(3.25, (n - 1) * .62);
+    const wide = Math.min(3.25, (n - 1) * (play && this.w > 700 ? .85 : .62));
     const seat = (i) => {
       const x = n < 2 ? 0 : -wide + (2 * wide * i) / (n - 1);
       return { x, z: -2.55 * Math.sqrt(1 - Math.min(1, Math.abs(x) / 3.3) ** 2) };
@@ -185,11 +207,15 @@ export class Scene {
         p.onPop = () => this.stuffing(p, d.look.color);
         this.scene.add(p.root);
         p.stool = mesh(this.stoolGeo ||= new THREE.CylinderGeometry(.42, .36, SEAT, 28), this.stoolMat ||= flat('#8a5230', .7), this.scene);
+        p.rack = this.miniRack();
         this.puppets.set(d.id, p);
       }
       p.low = n > 4 && i % 2 === 1; // em tela estreita, nomes em duas alturas
       p.target = seat(i);
       p.at ||= { ...p.target };
+      p.rack.visible = play && d.up !== undefined;
+      p.rack.scale.setScalar(n > 5 ? .82 : 1);
+      p.rack.userData.cards.forEach((c, k) => { c.visible = k < Math.ceil((d.up || 0) * 8); });
       p.tag.children[0].textContent = d.name;
       p.tag.children[1].textContent = d.sub || '';
       p.tag.title = d.title || '';
@@ -205,7 +231,20 @@ export class Scene {
     this.need = Math.max(1.7, 5 * (wide + .85) / (5.6 - seat(n - 1).z));
   }
 
-  drop(p) { p.dispose(); p.stool.removeFromParent(); p.tag.remove(); p.bubble.remove(); }
+  // Suporte dos outros, visto por trás: quanto menos cartas em pé, mais perto de descobrir.
+  miniRack() {
+    const g = new THREE.Group(), k = this.mini ||= {
+      wood: flat('#4a2918', .65), body: new THREE.BoxGeometry(1, .26, .1), step: new THREE.BoxGeometry(1, .14, .3), card: new THREE.BoxGeometry(.1, .15, .012),
+      faces: [0, 1, 2, 3, 4, 5].map((i) => i === 4 ? new THREE.MeshStandardMaterial({ map: cardTexture(null, null, true), roughness: .8 }) : flat('#e8cf9f', .8)),
+    };
+    mesh(k.body, k.wood, g, 0, .13, 0);
+    mesh(k.step, k.wood, g, 0, .07, -.2);
+    g.userData.cards = Array.from({ length: 8 }, (_, i) => mesh(k.card, k.faces, g, (i - 3.5) * .118, .33, 0));
+    this.scene.add(g);
+    return g;
+  }
+
+  drop(p) { p.dispose(); p.stool.removeFromParent(); p.rack.removeFromParent(); p.tag.remove(); p.bubble.remove(); }
 
   setBubble(p) {
     const live = p.emote && performance.now() < p.emoteEnd ? p.emote : p.answer;
@@ -274,15 +313,18 @@ export class Scene {
     // câmera
     const cam = this.camera, ease = 1 - Math.exp(-dt * 3.5);
     const focus = this.puppets.get(this.focus);
-    const goal = focus ? focus.root.position.clone().multiplyScalar(.75).setY(2) : new Vector3(0, 2.02, -.5);
+    const goal = focus ? focus.root.position.clone().multiplyScalar(.75).setY(2) : new Vector3(0, this.play ? 1.93 : 2.02, -.5);
     this.look.lerp(goal, ease);
     const dist = focus ? 4.3 : 5.6;
     const pos = new Vector3(this.look.x * .35, 3, dist);
     cam.position.lerp(pos, this.started ? ease : 1);
     cam.lookAt(this.look);
+    if (this.play && this.rack?.box) this.rise = 1 - this.rack.box[1] / this.h;
     const usable = cam.aspect * (1 - (this.side || 0));
     const half = Math.max(.285, Math.atan((focus ? 1.15 : this.need || 1.7) / 5 / usable));
-    const fov = THREE.MathUtils.radToDeg(half * 2) / (1 - (this.rise || 0) * .5);
+    const fov = THREE.MathUtils.radToDeg(this.play
+      ? 2 * Math.atan(Math.max(.25 / (1 - this.rise), (focus ? 1.15 : this.need) / 5 / usable))
+      : half * 2 / (1 - (this.rise || 0) * .5));
     cam.fov = this.started ? lerp(cam.fov, fov, ease) : fov;
     cam.setViewOffset(this.w, this.h, -this.w * (this.side || 0) / 2, this.h * (this.rise || 0) / 2, this.w, this.h);
     this.started = true;
@@ -293,6 +335,8 @@ export class Scene {
       p.root.position.set(p.at.x, SEAT, p.at.z);
       p.stool.position.set(p.root.position.x, SEAT / 2, p.root.position.z);
       p.root.rotation.y = Math.atan2(cam.position.x * .6 - p.root.position.x, 3.6 - p.root.position.z);
+      p.rack.position.set(p.at.x * .78, 1.0, p.at.z * .66);
+      p.rack.rotation.y = -p.at.x * .22;
       p.level = levels[id] || 0;
       p.update(dt, t);
       this.setBubble(p);
@@ -306,9 +350,16 @@ export class Scene {
         const yy = Math.min(this.h - h - 4, Math.max(4, (1 - v.y) / 2 * this.h - h * ay));
         el.style.transform = `translate(${x.toFixed(1)}px, ${yy.toFixed(1)}px)`;
       };
-      put(p.tag, 1, .55, p.low && this.w < 700 ? -.95 : 0);
+      put(p.tag, this.play ? 1.25 : 1, .55, p.low && (this.w < 700 || this.puppets.size > 5) ? -.95 : 0);
       put(p.bubble, 3, .4, p.low && this.w < 700 ? 1.9 : .8);
     }
+
+    // A seta gira pelo caminho mais curto.
+    this.arrow.visible = !!this.play;
+    const to = this.puppets.get(this.turnId);
+    const aimAt = to ? Math.atan2(to.at.x, to.at.z - .25) : 0;
+    const turn = Math.atan2(Math.sin(aimAt - this.arrow.rotation.y), Math.cos(aimAt - this.arrow.rotation.y));
+    if (this.turnId) this.arrow.rotation.y += turn * (1 - Math.exp(-dt * 6));
 
     const bitDt = this.slow ? dt * .3 : dt;
     this.bits = this.bits.filter((b) => {
@@ -333,6 +384,12 @@ export class Scene {
       o.m.removeFromParent();
       return false;
     });
+    this.renderer.setViewport(0, 0, this.w, this.h);
+    this.renderer.clear();
     this.renderer.render(this.scene, cam);
+    if (this.play && this.rack) {
+      this.rack.top = this.canvas.parentElement.offsetTop;
+      this.rack.render(this.renderer, dt, this.h);
+    }
   }
 }

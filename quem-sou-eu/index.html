@@ -72,18 +72,23 @@
 </section>
 
 <section id="dock" aria-label="Seu tabuleiro">
-  <div id="controls">
-    <form id="askForm" autocomplete="off"><input id="question" maxlength="120" aria-label="Sua pergunta" placeholder="Escreva ou fale: eu sou um animal?"><button type="submit">Perguntar</button></form>
-    <div id="answerBtns" role="group" aria-label="Responder"><button type="button" data-v="yes">Sim</button><button type="button" data-v="no">Não</button><button type="button" data-v="maybe">Mais ou menos</button></div>
-    <button id="guessBtn" type="button" class="primary">Já sei quem sou!</button>
-    <button id="passBtn" type="button">Passar a vez</button>
-    <button id="skipBtn" type="button">Pular esta pessoa</button>
-    <button id="notesBtn" type="button" aria-expanded="false">Minhas perguntas</button>
-    </div>
   <div id="emotes" role="group" aria-label="Reações"></div>
-  <div id="tips" role="group" aria-label="Sugestões de pergunta"></div>
   <div id="notes" hidden></div>
   <div id="board"></div>
+  <div id="tips" role="group" aria-label="Sugestões de pergunta"></div>
+  <div id="controls">
+    <form id="askForm" autocomplete="off"><input id="question" maxlength="120" aria-label="Sua pergunta" placeholder="Escreva ou fale: eu sou um animal?"><button type="submit">Perguntar</button></form>
+    <div id="pedestal">
+      <div id="answerBtns" role="group" aria-label="Responder">
+        <button type="button" class="round" data-v="yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l5 5L19 7"/></svg><span>Sim</span></button>
+        <button type="button" class="round" data-v="no"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Não</span></button>
+        <button type="button" class="round" data-v="maybe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c3-6 6-6 8-2s5 4 8-2"/></svg><span>Mais ou menos</span></button>
+      </div>
+      <button id="passBtn" type="button" class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14c1-7 11-9 15-3M20 5v6h-6M9 19h6"/></svg><span>Passar a vez</span></button>
+      <button id="guessBtn" type="button" class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9.500 9.500c0-3 5-3 5 0 0 2-2.500 2-2.500 4M12 17v.1"/></svg><span>Já sei quem sou!</span></button>
+    </div>
+    <div id="extra"><button id="notesBtn" type="button" aria-expanded="false">Minhas perguntas</button><button id="skipBtn" type="button">Pular esta pessoa</button></div>
+  </div>
 </section>
 
 <section id="results" class="panel" aria-label="Placar">

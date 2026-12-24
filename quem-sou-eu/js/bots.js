@@ -66,7 +66,7 @@ export class Bots {
       if (!this.due('think', 1500, 3000)) return false;
       // Carta que está na testa de outra pessoa não pode ser a minha.
       const down = new Set([...me.down, ...seen]);
-      if (down.size >= s.board.length) { down.clear(); for (const i of [...seen, ...me.wrong]) down.add(i); } // alguém respondeu errado: recomeça
+      if (down.size >= s.board.length) { down.clear(); for (const i of seen) down.add(i); } // alguém respondeu errado: recomeça
       act({ a: 'down', down: [...down] });
       const left = options();
       if (left.length === 1) return act({ a: 'guess', card: left[0] });
@@ -87,7 +87,6 @@ export class Bots {
     }
     if (!this.due('finish', 1200, 2200)) return false;
     const left = options();
-    const sure = left.length === 1 || (left.length === 2 && game.rng() < .35);
-    return act(sure ? { a: 'guess', card: pick(left) } : { a: 'pass' });
+    return act(left.length === 1 ? { a: 'guess', card: pick(left) } : { a: 'pass' });
   }
 }

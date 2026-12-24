@@ -1,5 +1,15 @@
-// Desenha texturas em canvas: a face da carta e os detalhes do cenário.
+// Peças comuns das cenas: texturas em canvas, a face da carta, materiais e formas.
 import * as THREE from 'three';
+
+export const flat = (color, roughness = .6) => new THREE.MeshStandardMaterial({ color, roughness });
+
+export function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
 
 export function canvasTexture(w, h, draw) {
   const c = document.createElement('canvas');
@@ -11,10 +21,10 @@ export function canvasTexture(w, h, draw) {
   return t;
 }
 
-export function cardTexture(card, picture) {
+export function cardTexture(card, picture, tan) {
   return canvasTexture(320, 420, (g, w, h) => {
-    g.fillStyle = '#fff4dc'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#c63d2f'; g.lineWidth = 14; g.strokeRect(16, 16, w - 32, h - 32);
+    g.fillStyle = tan ? '#d9a868' : '#fff4dc'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = tan ? '#8f6030' : '#c63d2f'; g.lineWidth = 14; g.strokeRect(16, 16, w - 32, h - 32);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#2b1c12';
     if (!card) { g.font = '800 250px Grandstander, sans-serif'; g.fillText('?', w / 2, h / 2 + 18); return; }
     if (card.e) { g.font = '165px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.fillText(card.e, w / 2, 155); }

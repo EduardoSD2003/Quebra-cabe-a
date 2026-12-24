@@ -1,6 +1,5 @@
 // Liga a tela (HTML + cena 3D) à sessão de jogo.
 import { PACKS, LOOKS, COLORS } from './packs.js';
-import { imageOf } from './cards.js';
 import { setupGallery, openGallery } from './gallery.js';
 import { usefulQuestions } from './questions.js';
 import { MIN_CUSTOM } from './game.js';
@@ -15,7 +14,7 @@ const press = (b, on) => b.setAttribute('aria-pressed', String(on));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 let session = null, voice = null, view = null, prev = null;
-let guessing = false, clockEnd = null, down = new Set(), status = null, downPending = 0;
+let guessing = false, clockEnd = null, nextEnd = null, down = new Set(), status = null, downPending = 0;
 
 // ---------- quem sou eu (perfil) ----------
 const profile = Object.assign(
@@ -27,7 +26,7 @@ if (!LOOKS.some((l) => l.id === profile.type)) profile.type = LOOKS[Math.floor(M
 let token = sessionStorage.getItem('token');
 if (!token) sessionStorage.setItem('token', token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
 
-const scene = new Scene($('scene'), $('labels'));
+const scene = new Scene($('scene'), $('labels'), $('board'));
 scene.getLevels = () => voice ? voice.levels() : {};
 const small = () => innerWidth <= 760;
 // Espaço da cena coberto pelo painel aberto.
@@ -94,7 +93,7 @@ async function enter(code, asHost) {
 }
 function leave(msg) {
   voice?.close(); session?.close();
-  session = voice = view = prev = null; status = null; clockEnd = null;
+  session = voice = view = prev = null; status = null; $('board').dataset.key = ''; clockEnd = nextEnd = null;
   sessionStorage.removeItem('sala');
   history.replaceState(null, '', location.pathname);
   document.body.dataset.screen = 'home';
@@ -131,7 +130,8 @@ function render(v) {
   document.body.dataset.screen = lobby ? 'lobby' : over ? 'results' : 'play';
   voice?.sync(v);
   clockEnd = v.phase === 'turn' && v.left !== null ? performance.now() + v.left : null;
-  if (!myTurn || !me.inRound || me.solved) guessing = false;
+  nextEnd = v.phase === 'roundEnd' && !v.blocked ? performance.now() + v.left : null;
+  if (!myTurn) guessing = false;
   if (!guessing && $('confirm').open) $('confirm').close();
 
   // cena
@@ -144,18 +144,19 @@ function render(v) {
     let sub = '';
     if (!lobby && p.inRound) sub = known ? cardText(p.card) : 'Quem será?';
     if (!lobby && !p.inRound) sub = 'Entra na próxima';
+    if (p.out) sub = `Fora: ${sub}`;
     if (!p.connected) sub = 'Caiu, esperando…';
     if (over) sub = ''; // a lista do placar já mostra as cartas
     const crown = v.phase === 'gameEnd' && p.score === best && best > 0;
     const g = v.phase === 'result' && v.guess.id === p.id && v.guess;
     return {
-      id: p.id, look: p.look, name: (p.mic ? '🎙️ ' : '') + p.name + (p.id === v.me ? ' (você)' : ''), sub, off: !p.connected,
+      id: p.id, look: p.look, name: (p.mic ? '🎙️ ' : '') + p.name + (p.id === v.me ? ' (você)' : ''), sub, off: !p.connected || (p.out && !over),
       title: p.id === v.me ? '' : 'Jogar uma bolinha de papel', turn: v.turn === p.id,
       cardKey: !lobby && p.inRound && !crown ? `${v.boardKey}:${known ? p.card : '?'}` : null, card: known ? v.board[p.card] : null,
-      crown,
+      crown, up: p.inRound ? p.up / v.board.length : undefined,
       bubble: g ? { text: cardText(g.card) + (g.ok ? '!' : '?'), cls: g.ok ? 'yes' : 'no' } : v.phase === 'turn' && v.answers[p.id] ? { text: ANSWERS[v.answers[p.id]], cls: v.answers[p.id] } : null,
     };
-  }), lobby || over ? panelRoom() : {});
+  }), lobby || over ? panelRoom() : { play: true, turn: v.guess?.id || v.turn });
 
   transitions(v, me);
   renderBar(v, me, myTurn, lobby);
@@ -185,12 +186,13 @@ function renderBar(v, me, myTurn, lobby) {
   else if (v.phase === 'drum') msg = g?.id === v.me ? 'Será que é isso mesmo…?' : `${g?.name} acha que descobriu…`;
   else if (v.phase === 'result') {
     const c = cardText(v.guess.card);
-    msg = v.guess.ok ? (g?.id === v.me ? `Acertou! Você é ${c}. +${me.gained} pontos` : `${g?.name} acertou: ${c}!`) : (g?.id === v.me ? `Você não é ${c}. Menos 1 ponto.` : `${g?.name} chutou ${c}. Errou!`);
+    msg = v.guess.ok ? (g?.id === v.me ? `Acertou! Você é ${c}. +${me.gained} pontos` : `${g?.name} acertou: ${c}!`) : (g?.id === v.me ? `Errou! Você era ${cardText(me.card)} e está fora da rodada.` : `${g?.name} chutou ${c}, errou e está fora!`);
   } else if (v.phase === 'turn') {
     if (guessing) msg = 'Toque na carta que você acha que é';
     else if (v.question) msg = myTurn ? `Você perguntou: “${v.question}”` : `${t}: “${v.question}”`;
+    else if (me.out) msg = `Você está fora desta rodada. Vez de ${t}`;
     else msg = myTurn ? 'Sua vez! Pergunte algo de sim ou não' : `Vez de ${t}. Responda com sinceridade`;
-  } else msg = v.phase === 'gameEnd' ? 'Fim de jogo!' : 'Fim da rodada';
+  } else msg = v.phase === 'gameEnd' ? 'Fim da partida!' : `Fim da rodada ${v.round} de ${v.settings.rounds}`;
   if ($('banner').textContent !== msg) $('banner').textContent = msg;
 }
 
@@ -221,7 +223,7 @@ function renderLobby(v, host) {
 }
 
 function renderPlay(v, me, host, myTurn) {
-  const active = me.inRound && !me.solved;
+  const active = me.inRound && !me.solved && !me.out;
   $('askForm').hidden = !myTurn || !!v.question || guessing;
   // Com bots na mesa, sugere perguntas que eles entendem.
   const withBots = v.players.some((p) => p.bot);
@@ -235,19 +237,24 @@ function renderPlay(v, me, host, myTurn) {
   $('answerBtns').hidden = v.phase !== 'turn' || myTurn;
   for (const b of $('answerBtns').children) press(b, v.answers[v.me] === b.dataset.v);
   $('guessBtn').hidden = !myTurn;
-  $('guessBtn').textContent = guessing ? 'Voltar' : 'Já sei quem sou!';
+  $('guessBtn').lastElementChild.textContent = guessing ? 'Voltar' : 'Já sei quem sou!';
   press($('guessBtn'), guessing);
   $('passBtn').hidden = !myTurn || guessing;
   $('skipBtn').hidden = !host || v.phase !== 'turn' || myTurn;
+  $('pedestal').hidden = v.phase !== 'turn';
   $('notesBtn').hidden = !v.notes.length;
   if (!v.notes.length) $('notes').hidden = true;
   $('notes').replaceChildren(...v.notes.map((n) => el('p', {}, n.q, el('small', { textContent: `${n.yes} sim, ${n.no} não, ${n.maybe} mais ou menos` }))));
 
   const board = $('board');
-  if (board.dataset.key !== String(v.boardKey)) {
-    board.dataset.key = v.boardKey;
+  // O número da rodada recomeça em cada mesa: sem o código, sobrava o tabuleiro da mesa anterior.
+  const boardKey = `${session.code}:${v.boardKey}`;
+  if (board.dataset.key !== boardKey) {
+    board.dataset.key = boardKey;
     down = new Set(v.down);
-    board.replaceChildren(...v.board.map((c, i) => el('button', { type: 'button', className: 'card', onclick: () => tapCard(i) }, ...(c.i ? [el('img', { src: imageOf(c.i), alt: '' })] : c.e ? [el('span', { textContent: c.e })] : []), c.n)));
+    // As cartas são desenhadas em 3D (rack.js); aqui ficam só as áreas de toque com o nome.
+    board.replaceChildren(...v.board.map((c, i) => el('button', { type: 'button', className: 'spot', onclick: () => tapCard(i) }, el('span', { textContent: c.n }))));
+    scene.rack.deal(v.board, [...board.children]);
   } else if (performance.now() > downPending) down = new Set(v.down);
   board.classList.toggle('guessing', guessing);
   board.inert = !active;
@@ -256,13 +263,13 @@ function renderPlay(v, me, host, myTurn) {
 function drawBoard(me) {
   [...$('board').children].forEach((b, i) => {
     b.classList.toggle('down', down.has(i));
-    b.classList.toggle('mine', me.card === i);
     press(b, down.has(i));
   });
+  scene.rack.state(down, me.card);
 }
 function tapCard(i) {
   if (guessing) {
-    $('confirmText').textContent = `Você é ${cardText(i)}?`;
+    $('confirmText').textContent = `Você é ${cardText(i)}? Se errar, você sai da rodada.`;
     $('confirmYes').onclick = () => { $('confirm').close(); guessing = false; send({ a: 'guess', card: i }); };
     return $('confirm').showModal();
   }
@@ -276,13 +283,20 @@ function tapCard(i) {
 function renderResults(v, host, best) {
   const end = v.phase === 'gameEnd';
   const winners = v.players.filter((p) => p.score === best).map((p) => p.name);
-  $('resTitle').textContent = !end ? 'Quem era quem' : best > 0 ? `${new Intl.ListFormat('pt-BR').format(winners)} ${winners.length > 1 ? 'venceram' : 'venceu'}!` : 'Ninguém pontuou!';
+  const top = Math.max(...v.players.map((p) => p.gained)), list = (names) => new Intl.ListFormat('pt-BR').format(names);
+  const roundWinners = v.players.filter((p) => top > 0 && p.gained === top).map((p) => p.name);
+  $('resTitle').textContent = !end ? (roundWinners.length ? `${list(roundWinners)} ${roundWinners.length > 1 ? 'venceram' : 'venceu'} a rodada!` : 'Ninguém venceu a rodada') : best > 0 ? `${list(winners)} ${winners.length > 1 ? 'empataram e venceram' : 'venceu'} a partida!` : 'Ninguém pontuou!';
   $('scores').replaceChildren(...[...v.players].sort((a, b) => b.score - a.score).map((p) => el('li', {},
-    p.name, el('span', { textContent: p.card !== null ? cardText(p.card) : '' }), el('b', { textContent: plural(p.score, 'ponto', 'pontos') }))));
+    el('div', {}, p.name, el('small', { textContent: p.solved ? `Acertou: +${p.gained}` : p.last ? `Sobrou por último: +${p.gained}` : p.out ? 'Errou e saiu' : p.inRound ? 'Não descobriu' : '' })), el('span', { textContent: p.card !== null ? cardText(p.card) : '' }), el('b', { textContent: plural(p.score, 'ponto', 'pontos') }))));
   $('nextBtn').hidden = $('toLobbyBtn').hidden = !host;
-  $('nextBtn').textContent = end ? 'Jogar de novo' : 'Próxima rodada';
+  $('nextBtn').textContent = end ? 'Jogar de novo' : 'Começar já';
   $('nextBtn').disabled = !!v.blocked;
-  $('resHint').textContent = host ? v.blocked || '' : 'Esperando o anfitrião continuar.';
+  $('resHint').textContent = v.blocked || (end && !host ? 'Esperando o anfitrião começar outra partida.' : '');
+  tickNext();
+}
+
+function tickNext() {
+  if (nextEnd !== null) $('resHint').textContent = `A próxima rodada começa em ${Math.max(0, Math.ceil((nextEnd - performance.now()) / 1000))}`;
 }
 
 function onFx(fx) {
@@ -334,6 +348,7 @@ $('micBtn').onclick = async () => {
   } catch { toast('Não consegui usar o microfone. Libere o acesso nas permissões do navegador.'); }
 };
 setInterval(() => {
+  tickNext();
   $('clock').hidden = clockEnd === null;
   if (clockEnd === null) return;
   const s = Math.max(0, Math.ceil((clockEnd - performance.now()) / 1000));
@@ -346,7 +361,7 @@ addEventListener('pagehide', () => session?.peer.destroy());
 // ---------- início ----------
 $('name').value = profile.name;
 drawProfile();
-document.fonts?.load('800 40px Grandstander').then(() => { for (const p of scene.puppets.values()) p.cardKey = undefined; if (!view) homeScene(); });
+document.fonts?.load('800 40px Grandstander').then(() => { for (const p of scene.puppets.values()) p.cardKey = undefined; $('board').dataset.key = ''; if (view) render(view); else homeScene(); });
 const invited = location.hash.slice(1).toUpperCase().match(/^[A-Z0-9]{5}$/)?.[0];
 if (invited) {
   $('code').value = invited;
