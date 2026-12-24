@@ -21,14 +21,13 @@ export const PACKS = Object.entries(RAW).map(([id, [icon, name, list]]) => ({
   id, icon, name,
   cards: list.split('|').map((s) => {
     const i = s.indexOf(' ');
-    return { e: s.slice(0, i), n: s.slice(i + 1) };
+    return { e: s.slice(0, i), n: s.slice(i + 1), p: id };
   }),
 }));
 
 export const LOOKS = [
-  { id: 'urso', name: 'Urso' }, { id: 'coelho', name: 'Coelho' },
-  { id: 'gato', name: 'Gato' }, { id: 'sapo', name: 'Sapo' },
-  { id: 'monstro', name: 'Monstro' }, { id: 'pato', name: 'Pato' },
-  { id: 'dino', name: 'Dino' }, { id: 'alien', name: 'Alien' },
+  { id: 'coelho', name: 'Coelho' }, { id: 'yeti', name: 'Yeti' }, { id: 'sapo', name: 'Sapo' }, { id: 'dino', name: 'Dino' },
+  { id: 'alien', name: 'Alien' }, { id: 'monkroose', name: 'Macaco' }, { id: 'cogumelo', name: 'Cogumelo' }, { id: 'cacto', name: 'Cacto' },
+  { id: 'ninja', name: 'Ninja' }, { id: 'peixe', name: 'Peixe' }, { id: 'demonio', name: 'Diabinho' }, { id: 'orc', name: 'Orc' },
 ];
 export const COLORS = ['#e2574c', '#f08a3c', '#f2c14e', '#6fae5a', '#3fa7a0', '#4f7fd1', '#8d64c4', '#e58bb0'];

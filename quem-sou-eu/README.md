@@ -43,7 +43,10 @@ js/packs.js   baralhos (fácil de editar: "emoji Nome|emoji Nome")
 js/game.js    regras
 js/net.js     conexão entre os jogadores
 js/voice.js   chat de voz
-js/scene.js   mesa e fantoches em 3D
+js/scene.js   mesa em 3D
+js/puppet.js  fantoches (modelos em models/, de Quaternius, CC0)
+js/cards.js   cartas criadas por você; js/gallery.js é a tela delas
+js/bots.js    bots; js/questions.js é o que eles sabem de cada carta
 js/main.js    interface
-test/         testes das regras: node --test quem-sou-eu/test/game.test.js
+test/         testes: node --test quem-sou-eu/test/*.test.js
 ```

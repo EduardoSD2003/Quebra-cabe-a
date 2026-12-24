@@ -1,6 +1,8 @@
 // Conexão direta entre navegadores (WebRTC, via PeerJS). O navegador de quem
 // cria a sala é o "servidor": guarda o jogo e manda a cada um só o que pode ver.
 import { Game } from './game.js';
+import { Bots } from './bots.js';
+import { gameCards, imageOf, receiveImage } from './cards.js';
 
 const PREFIX = 'ta-na-testa-br-';
 const PING_MS = 3000, DEAD_MS = 15000;
@@ -47,13 +49,20 @@ export async function hostRoom(code, me, cb) {
   keepRegistered(peer, () => closed);
 
   const game = new Game({ saved });
+  game.extra = gameCards();
   const { player } = game.join(me, peer.id);
+  const bots = new Bots(game);
   const conns = new Map(); // id do jogador -> conexão
 
   const publish = () => {
     sessionStorage.setItem(key, JSON.stringify(game.s));
     cb.onView(game.viewFor(player.id));
-    for (const [id, c] of conns) if (c.open) c.send({ t: 'state', v: game.viewFor(id) });
+    for (const [id, c] of conns) {
+      if (!c.open) continue;
+      // Cada imagem vai uma vez só, antes do tabuleiro que a usa.
+      for (const { i } of game.s.board) if (i && !c.images.has(i)) { c.images.add(i); c.send({ t: 'img', id: i, data: imageOf(i) }); }
+      c.send({ t: 'state', v: game.viewFor(id) });
+    }
   };
   game.onFx = (fx) => {
     cb.onFx(fx);
@@ -75,6 +84,7 @@ export async function hostRoom(code, me, cb) {
   peer.on('connection', (c) => {
     let pid = null;
     c.lastSeen = Date.now();
+    c.images = new Set();
     const gone = () => {
       if (!pid || conns.get(pid) !== c) return;
       conns.delete(pid);
@@ -103,13 +113,15 @@ export async function hostRoom(code, me, cb) {
 
   const timer = setInterval(() => {
     for (const c of [...conns.values()]) if (Date.now() - c.lastSeen > DEAD_MS) { c.gone(); c.close(); }
-    if (game.tick()) publish();
+    const moved = game.tick();
+    if (bots.tick() || moved) publish();
   }, 200);
 
   publish();
   return {
     code, peer, isHost: true,
     send: (m) => act(player.id, m),
+    refreshCards() { game.extra = gameCards(); publish(); },
     close() { closed = true; clearInterval(timer); sessionStorage.removeItem(key); peer.destroy(); },
   };
 }
@@ -151,7 +163,8 @@ export async function joinRoom(code, me, cb) {
       if (m.t === 'state') {
         if (!opened) { opened = true; clearTimeout(limit); cb.onStatus(null); onReady(); }
         cb.onView(m.v);
-      } else if (m.t === 'fx') cb.onFx(m.fx);
+      } else if (m.t === 'img') receiveImage(m.id, m.data);
+      else if (m.t === 'fx') cb.onFx(m.fx);
       else if (m.t === 'bye') { session.close(); joined ? cb.onEnd(m.msg) : finish(Object.assign(new Error(m.msg), { type: 'refused' })); }
     });
     c.on('close', () => finish());

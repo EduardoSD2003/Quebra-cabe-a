@@ -6,6 +6,7 @@ export const MAX_PLAYERS = 8;
 export const BOARD_SIZE = 24;
 export const MIN_CUSTOM = 12;
 const DRUM_MS = 2800;
+const BOT_NAMES = ['Tico', 'Pipoca', 'Fubá', 'Jujuba', 'Paçoca', 'Bisteca', 'Quindim'];
 const RESULT_MS = 4600;
 const SKIP_GONE_MS = 10000;  // vez de quem caiu é pulada depois disso
 const DROP_GONE_MS = 45000;  // e depois disso não seguramos mais a rodada
@@ -18,6 +19,7 @@ export class Game {
     this.now = now;
     this.rng = rng;
     this.onFx = () => {};
+    this.extra = []; // cartas criadas pelo anfitrião: { e, n, p, i (id da imagem), y }
     this.s = saved || {
       phase: 'lobby', players: [], hostId: null,
       settings: { packs: ['animais'], custom: [], turnSec: 60, rounds: 3 },
@@ -25,7 +27,7 @@ export class Game {
       question: null, answers: {}, guess: null, nextId: 1,
     };
     // Depois de um F5 do anfitrião, todos precisam se reconectar.
-    if (saved) for (const p of this.s.players) { p.connected = false; p.goneAt = this.now(); }
+    if (saved) for (const p of this.s.players) if (!p.bot) { p.connected = false; p.goneAt = this.now(); }
   }
 
   player(id) { return this.s.players.find((p) => p.id === id); }
@@ -51,6 +53,26 @@ export class Game {
     };
     Object.assign(p, { connected: true, goneAt: null, peer, mic: false });
     return { player: p };
+  }
+
+  addBot() {
+    const { players } = this.s;
+    if (players.length >= MAX_PLAYERS) return false;
+    const name = BOT_NAMES.map((n) => n + ' 🤖').find((n) => !players.some((p) => p.name === n));
+    const free = (list, used) => this.shuffle(list.filter((x) => !used.includes(x)))[0] ?? list[0];
+    const { player } = this.join({
+      token: 'bot' + this.s.nextId + this.rng(), name,
+      look: { type: free(LOOKS.map((l) => l.id), players.map((p) => p.look.type)), color: free(COLORS, players.map((p) => p.look.color)) },
+    }, null);
+    player.bot = true;
+    return true;
+  }
+
+  // Os bots não entenderam: a pessoa pode perguntar de novo na mesma vez.
+  retryQuestion() {
+    this.player(this.s.turn)?.notes.pop();
+    this.s.question = null; this.s.answers = {};
+    this.onFx({ k: 'retry', to: this.s.turn });
   }
 
   leave(id) {
@@ -82,6 +104,7 @@ export class Game {
     const myTurn = s.phase === 'turn' && s.turn === id;
     switch (m.a) {
       case 'settings': return isHost && s.phase === 'lobby' && this.setSettings(m.settings || {});
+      case 'addBot': return isHost && s.phase === 'lobby' && this.addBot();
       case 'start': return isHost && ['lobby', 'gameEnd'].includes(s.phase) && this.startGame();
       case 'next': return isHost && s.phase === 'roundEnd' && this.nextRound();
       case 'lobby': if (!isHost || s.phase === 'lobby') return false; this.toLobby(); return true;
@@ -96,13 +119,13 @@ export class Game {
         return true;
       }
       case 'answer': {
-        if (s.phase !== 'turn' || s.turn === id || !['yes', 'no', 'maybe'].includes(m.v)) return false;
+        if (s.phase !== 'turn' || s.turn === id || !['yes', 'no', 'maybe', ...(p.bot ? ['dunno'] : [])].includes(m.v)) return false;
         s.answers[id] = m.v;
         const asker = this.player(s.turn);
         if (s.question && asker) {
           const note = asker.notes[asker.notes.length - 1];
           note.yes = note.no = note.maybe = 0;
-          for (const v of Object.values(s.answers)) note[v]++;
+          for (const v of Object.values(s.answers)) if (v !== 'dunno') note[v]++;
         }
         return true;
       }
@@ -154,12 +177,13 @@ export class Game {
   pool() {
     const { packs, custom } = this.s.settings;
     const all = PACKS.filter((p) => packs.includes(p.id)).flatMap((p) => p.cards);
-    if (packs.includes('custom')) all.push(...custom.map((n) => ({ e: '', n })));
+    if (packs.includes('custom')) all.push(...custom.map((n) => ({ e: '', n, p: 'custom' })));
+    all.push(...this.extra.filter((c) => packs.includes(c.p)));
     return [...new Map(all.map((c) => [c.n.toLowerCase(), c])).values()];
   }
 
   whyCantStart() {
-    if (this.s.players.filter((p) => p.connected).length < 2) return 'Falta gente: chame pelo menos mais uma pessoa.';
+    if (this.s.players.filter((p) => p.connected).length < 2) return 'Falta gente: chame alguém ou adicione um bot.';
     if (this.pool().length < MIN_CUSTOM) return `Escolha um baralho ou escreva pelo menos ${MIN_CUSTOM} cartas suas.`;
     return null;
   }
@@ -190,7 +214,7 @@ export class Game {
     s.boardKey++;
     s.board = this.shuffle(this.pool()).slice(0, BOARD_SIZE);
     const deal = this.shuffle(s.board.map((_, i) => i));
-    s.players.forEach((p, i) => Object.assign(p, { card: deal[i], solved: false, turns: 0, down: [], notes: [], gained: 0 }));
+    s.players.forEach((p, i) => Object.assign(p, { card: deal[i], solved: false, turns: 0, down: [], notes: [], wrong: [], gained: 0 }));
     s.guess = null;
     this.startTurn(s.players[(s.round - 1) % s.players.length].id);
     return true;
@@ -255,6 +279,7 @@ export class Game {
         p.score += p.gained;
       } else {
         p.score = Math.max(0, p.score - 1);
+        p.wrong.push(s.guess.card);
         if (!p.down.includes(s.guess.card)) p.down.push(s.guess.card);
       }
       s.phase = 'result'; s.deadline = t + RESULT_MS;
@@ -288,7 +313,7 @@ export class Game {
       down: me?.down || [], notes: me?.notes || [],
       players: s.players.map((p) => ({
         id: p.id, name: p.name, look: p.look, score: p.score, connected: p.connected,
-        solved: p.solved, inRound: p.card !== null, peer: p.peer, mic: p.mic,
+        solved: p.solved, inRound: p.card !== null, peer: p.peer, mic: p.mic, bot: !!p.bot,
         gained: p.gained || 0, up: s.board.length - p.down.length,
         card: p.card !== null && (p.id !== id || p.solved || over) ? p.card : null,
       })),

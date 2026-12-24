@@ -1,5 +1,8 @@
 // Liga a tela (HTML + cena 3D) à sessão de jogo.
 import { PACKS, LOOKS, COLORS } from './packs.js';
+import { imageOf } from './cards.js';
+import { setupGallery, openGallery } from './gallery.js';
+import { usefulQuestions } from './questions.js';
 import { MIN_CUSTOM } from './game.js';
 import { hostRoom, joinRoom, newCode, hasHostSave } from './net.js';
 import { Scene } from './scene.js';
@@ -19,6 +22,7 @@ const profile = Object.assign(
   { name: '', type: LOOKS[Math.floor(Math.random() * LOOKS.length)].id, color: COLORS[Math.floor(Math.random() * COLORS.length)] },
   JSON.parse(sessionStorage.getItem('perfil') || localStorage.getItem('perfil') || '{}'),
 );
+if (!LOOKS.some((l) => l.id === profile.type)) profile.type = LOOKS[Math.floor(Math.random() * LOOKS.length)].id; // perfil de uma versão antiga
 // O token fica só nesta aba: permite dar F5 e voltar ao mesmo lugar.
 let token = sessionStorage.getItem('token');
 if (!token) sessionStorage.setItem('token', token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
@@ -117,7 +121,7 @@ const send = (m) => session?.send(m);
 // ---------- desenhar o estado ----------
 const who = (id) => view.players.find((p) => p.id === id);
 const cardText = (i) => { const c = view.board[i]; return c ? `${c.e} ${c.n}`.trim() : ''; };
-const ANSWERS = { yes: 'Sim', no: 'Não', maybe: 'Mais ou menos' };
+const ANSWERS = { yes: 'Sim', no: 'Não', maybe: 'Mais ou menos', dunno: 'Não entendi' };
 
 function render(v) {
   prev = view; view = v;
@@ -198,6 +202,9 @@ function renderLobby(v, host) {
     if (host && p.id !== v.me) li.append(el('button', { type: 'button', textContent: 'Tirar', onclick: () => send({ a: 'kick', id: p.id }) }));
     return li;
   }));
+  $('lobbyCards').hidden = !host;
+  if (!host && $('gallery').open) $('gallery').close();
+  $('botBtn').hidden = !host || v.players.length >= 8;
   $('settings').disabled = !host;
   const s = v.settings;
   $('packs').replaceChildren(...[...PACKS, { id: 'custom', icon: '✏️', name: 'Minhas cartas' }].map((k) => {
@@ -216,6 +223,15 @@ function renderLobby(v, host) {
 function renderPlay(v, me, host, myTurn) {
   const active = me.inRound && !me.solved;
   $('askForm').hidden = !myTurn || !!v.question || guessing;
+  // Com bots na mesa, sugere perguntas que eles entendem.
+  const withBots = v.players.some((p) => p.bot);
+  const up = v.board.filter((_, i) => !v.down.includes(i));
+  const tips = withBots && !$('askForm').hidden ? usefulQuestions(up, v.notes.map((n) => n.q)).slice(0, 6) : [];
+  if ($('tips').dataset.key !== tips.join()) {
+    $('tips').dataset.key = tips.join();
+    $('tips').replaceChildren(...tips.map((q) => el('button', { type: 'button', textContent: q, onclick: () => send({ a: 'ask', q }) })));
+  }
+  $('question').placeholder = withBots ? 'Escreva a pergunta (os bots não ouvem voz)' : 'Escreva ou fale: eu sou um animal?';
   $('answerBtns').hidden = v.phase !== 'turn' || myTurn;
   for (const b of $('answerBtns').children) press(b, v.answers[v.me] === b.dataset.v);
   $('guessBtn').hidden = !myTurn;
@@ -231,7 +247,7 @@ function renderPlay(v, me, host, myTurn) {
   if (board.dataset.key !== String(v.boardKey)) {
     board.dataset.key = v.boardKey;
     down = new Set(v.down);
-    board.replaceChildren(...v.board.map((c, i) => el('button', { type: 'button', className: 'card', onclick: () => tapCard(i) }, ...(c.e ? [el('span', { textContent: c.e })] : []), c.n)));
+    board.replaceChildren(...v.board.map((c, i) => el('button', { type: 'button', className: 'card', onclick: () => tapCard(i) }, ...(c.i ? [el('img', { src: imageOf(c.i), alt: '' })] : c.e ? [el('span', { textContent: c.e })] : []), c.n)));
   } else if (performance.now() > downPending) down = new Set(v.down);
   board.classList.toggle('guessing', guessing);
   board.inert = !active;
@@ -271,6 +287,7 @@ function renderResults(v, host, best) {
 
 function onFx(fx) {
   if (!view) return;
+  if (fx.k === 'retry' && fx.to === view.me) toast('Os bots não entenderam. Pergunte de outro jeito ou use uma sugestão.', 4500);
   if (fx.k === 'throw') scene.throwAt(fx.from, fx.to, () => { play('bonk'); if (fx.to === view?.me && !scene.puppets.has(fx.to)) toast(`${who(fx.from)?.name} acertou uma bolinha em você!`, 1600); });
   if (fx.k === 'emote') scene.puppets.has(fx.from) ? scene.emote(fx.from, fx.e) : toast(fx.e, 900);
 }
@@ -286,6 +303,9 @@ $('passBtn').onclick = () => send({ a: 'pass' });
 $('skipBtn').onclick = () => send({ a: 'skip' });
 $('notesBtn').onclick = () => { $('notes').hidden = !$('notes').hidden; $('notesBtn').ariaExpanded = String(!$('notes').hidden); };
 $('startBtn').onclick = () => { saveCustom(); send({ a: 'start' }); };
+setupGallery(() => session?.refreshCards?.());
+$('homeCards').onclick = $('lobbyCards').onclick = openGallery;
+$('botBtn').onclick = () => send({ a: 'addBot' });
 $('nextBtn').onclick = () => send({ a: view.phase === 'gameEnd' ? 'start' : 'next' });
 $('toLobbyBtn').onclick = () => send({ a: 'lobby' });
 $('leaveBtn').onclick = () => { if (!session.isHost || view.players.length < 2 || confirm('Você criou a mesa. Se sair, ela fecha para todo mundo. Sair mesmo?')) leave(); };

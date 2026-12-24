@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body data-screen="home">
@@ -44,6 +44,7 @@
       <label for="code">Já tem um código?</label>
       <div class="row"><input id="code" maxlength="5" placeholder="ABCDE" spellcheck="false" autocapitalize="characters"><button id="joinBtn" type="submit" value="join">Entrar</button></div>
     </div>
+    <button id="homeCards" type="button">Ver e criar cartas</button>
     <p id="homeError" class="error" role="alert"></p>
   </form>
 </main>
@@ -52,9 +53,11 @@
   <h2>Chame a turma</h2>
   <div class="row invite"><output id="roomCode"></output><button id="copyBtn" type="button" class="primary">Copiar convite</button></div>
   <ul id="playerList"></ul>
+  <button id="botBtn" type="button">Adicionar bot</button>
   <fieldset id="settings">
     <legend>Baralhos</legend>
     <div id="packs" class="choices"></div>
+    <button id="lobbyCards" type="button">Ver e criar cartas</button>
     <div id="customBox" hidden>
       <label for="custom">Suas cartas, uma por linha (mínimo 12)</label>
       <textarea id="custom" rows="5" placeholder="Tia Lúcia&#10;Professor Carlos&#10;O cachorro do vizinho"></textarea>
@@ -78,6 +81,7 @@
     <button id="notesBtn" type="button" aria-expanded="false">Minhas perguntas</button>
     </div>
   <div id="emotes" role="group" aria-label="Reações"></div>
+  <div id="tips" role="group" aria-label="Sugestões de pergunta"></div>
   <div id="notes" hidden></div>
   <div id="board"></div>
 </section>
@@ -90,6 +94,23 @@
 </section>
 
 <dialog id="confirm"><p id="confirmText"></p><div class="row"><button id="confirmYes" class="primary" type="button">É isso!</button><button id="confirmNo" type="button">Pensar mais</button></div></dialog>
+<dialog id="gallery" aria-labelledby="gTitle">
+  <header><div><h2 id="gTitle">Cartas do jogo</h2><p id="gCount"></p></div><input id="gFind" type="search" aria-label="Procurar carta" placeholder="Procurar carta"><button id="gNew" type="button" class="primary">Nova carta</button><button id="gClose" type="button">Fechar</button></header>
+  <div id="gPacks" class="choices"></div>
+  <form id="cardForm" hidden autocomplete="off">
+    <div class="card" id="cPreview"></div>
+    <div class="fields">
+      <h3 id="cTitle"></h3>
+      <label>Imagem<input id="cFile" type="file" accept="image/*"></label>
+      <label>Nome<input id="cName" maxlength="28"></label>
+      <label>Baralho<select id="cPack"></select></label>
+      <details id="cFactsBox"><summary>Ensinar os bots (opcional)</summary><p>Marque o que é verdade. Sem nada marcado, os bots respondem “Não entendi” sobre esta carta.</p><div id="cFacts"></div></details>
+      <p id="cError" class="error" role="alert"></p>
+      <div class="row"><button type="submit" class="primary">Salvar carta</button><button id="cCancel" type="button">Cancelar</button><button id="cDelete" type="button">Excluir</button></div>
+    </div>
+  </form>
+  <div id="gList"></div>
+</dialog>
 <div id="toast" role="status"></div>
 
 <script type="module" src="js/main.js"></script>

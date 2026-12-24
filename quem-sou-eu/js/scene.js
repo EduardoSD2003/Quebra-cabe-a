@@ -1,33 +1,12 @@
 // A mesa em 3D: fantoches, cartas na testa e efeitos.
 import * as THREE from 'three';
+import { Puppet } from './puppet.js';
+import { canvasTexture } from './cardface.js';
 
 const { Vector3, Color } = THREE;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lerp = (a, b, k) => a + (b - a) * k;
 
-function canvasTexture(w, h, draw) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-const felt = canvasTexture(128, 128, (g) => {
-  for (let i = 0; i < 5000; i++) {
-    const v = 90 + Math.random() * 165;
-    g.fillStyle = `rgb(${v},${v},${v})`;
-    g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 2, 1);
-  }
-});
-felt.wrapS = felt.wrapT = THREE.RepeatWrapping;
-felt.repeat.set(3, 3);
-felt.colorSpace = THREE.NoColorSpace;
-const feltMat = (color) => new THREE.MeshPhysicalMaterial({
-  color, roughness: 1, bumpMap: felt, bumpScale: .5, sheen: 1, sheenRoughness: .6, sheenColor: new Color(color).lerp(new Color('#fff'), .4),
-});
 const flat = (color, roughness = .6) => new THREE.MeshStandardMaterial({ color, roughness });
 
 function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
@@ -44,153 +23,7 @@ const lump = (mat, parent, x, y, z, sx, sy = sx, sz = sx) => {
   return m;
 };
 
-function cardTexture(card) {
-  return canvasTexture(320, 420, (g, w, h) => {
-    g.fillStyle = '#fff4dc'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#c63d2f'; g.lineWidth = 14; g.strokeRect(16, 16, w - 32, h - 32);
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#2b1c12';
-    if (!card) { g.font = '800 250px Grandstander, sans-serif'; g.fillText('?', w / 2, h / 2 + 18); return; }
-    if (card.e) { g.font = '165px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.fillText(card.e, w / 2, 155); }
-    // Diminui a letra até o nome caber.
-    for (let size = 58; size > 18; size -= 4) {
-      g.font = `800 ${size}px Grandstander, sans-serif`;
-      const rows = [''];
-      for (const word of card.n.split(' ')) {
-        const next = (rows[rows.length - 1] + ' ' + word).trim();
-        if (rows[rows.length - 1] && g.measureText(next).width > w - 60) rows.push(word); else rows[rows.length - 1] = next;
-      }
-      if (rows.length > (card.e ? 3 : 5) || rows.some((r) => g.measureText(r).width > w - 60) || rows.length * size > (card.e ? 140 : 320)) if (size > 22) continue;
-      rows.forEach((r, i) => g.fillText(r, w / 2, (card.e ? 318 : h / 2) + (i - (rows.length - 1) / 2) * size));
-      break;
-    }
-  });
-}
-
-// ---------------- fantoche ----------------
-class Puppet {
-  constructor(look) {
-    this.root = new THREE.Group();
-    this.body = new THREE.Group();
-    this.root.add(this.body);
-    this.talk = 0; this.level = 0; this.seed = Math.random() * 10; this.shake = 0;
-    this.scale = 0; this.burst = null; this.hop = 0;
-    const main = feltMat(look.color);
-    const dark = feltMat(new Color(look.color).multiplyScalar(.62));
-    const light = feltMat(new Color(look.color).lerp(new Color('#fff4dc'), .62));
-    const white = flat('#fffdf5', .3), black = flat('#1c1412', .25);
-    this.mats = [main, dark, light, white, black];
-
-    mesh(new THREE.CapsuleGeometry(.4, .55, 8, 24), main, this.body, 0, .95, 0);
-    lump(light, this.body, 0, .98, .2, .29, .42, .24);
-    this.arms = [-1, 1].map((s) => {
-      const arm = new THREE.Group();
-      arm.position.set(s * .4, 1.2, .08);
-      const a = mesh(new THREE.CapsuleGeometry(.11, .42, 6, 14), main, arm, s * .07, -.1, .24);
-      a.rotation.x = 1.15;
-      lump(light, arm, s * .07, -.19, .5, .14);
-      this.body.add(arm);
-      return arm;
-    });
-
-    const head = this.head = new THREE.Group();
-    head.position.y = 1.78;
-    this.body.add(head);
-    lump(main, head, 0, 0, 0, .56, .5, .5);
-    // focinho e boca
-    const wide = { sapo: 1.45, pato: 0, monstro: 1.3 }[look.type] ?? 1;
-    this.mouth = new THREE.Group();
-    this.mouth.position.set(0, -.2, .4);
-    head.add(this.mouth);
-    if (wide) {
-      lump(light, head, 0, -.17, .33, .3 * wide, .2, .22);
-      this.jaw = lump(flat('#5a1720', .9), this.mouth, 0, 0, .1, .17 * wide, .02, .08);
-      if (look.type !== 'sapo') lump(black, head, 0, -.05, .55, .075, .055, .05);
-    } else {
-      const beak = flat('#f08a3c', .7);
-      lump(beak, head, 0, -.12, .5, .27, .06, .3);
-      this.jaw = lump(beak, this.mouth, 0, -.02, .06, .22, .04, .22);
-    }
-    // olhos: a carta fica na testa, logo acima deles
-    const eye = (x, y, z, r) => { lump(white, head, x, y, z, r); lump(black, head, x * .93, y - .01, z + r * .72, r * .5); };
-    if (look.type === 'alien') { [-.25, 0, .25].forEach((x) => eye(x, .07, x ? .4 : .46, .1)); } else [-.18, .18].forEach((x) => eye(x, .06, .42, .125));
-
-    const add = {
-      urso: () => [-1, 1].forEach((s) => { lump(main, head, s * .43, .42, 0, .19); lump(light, head, s * .43, .42, .1, .11); }),
-      coelho: () => [-1, 1].forEach((s) => {
-        const e = lump(main, head, s * .33, .82, -.08, .13, .46, .09); e.rotation.z = -s * .22;
-        const i = lump(light, head, s * .33, .82, -.01, .07, .35, .05); i.rotation.z = -s * .22;
-      }),
-      gato: () => [-1, 1].forEach((s) => {
-        const e = mesh(new THREE.ConeGeometry(.2, .4, 20), main, head, s * .4, .5, 0); e.rotation.z = -s * .4;
-        for (const k of [-1, 0, 1]) { const w = mesh(new THREE.CylinderGeometry(.008, .008, .34), black, head, s * .38, -.14 + k * .06, .4); w.rotation.z = Math.PI / 2 + s * k * .18; }
-      }),
-      sapo: () => [-1, 1].forEach((s) => lump(main, head, s * .36, .4, .05, .2)),
-      monstro: () => {
-        [-1, 1].forEach((s) => { const h = mesh(new THREE.ConeGeometry(.1, .42, 16), light, head, s * .4, .55, 0); h.rotation.z = -s * .5; });
-        [-1, 1].forEach((s) => { const t = mesh(new THREE.ConeGeometry(.045, .12, 10), white, head, s * .15, -.24, .55); t.rotation.x = Math.PI; });
-      },
-      pato: () => [-1, 0, 1].forEach((s) => { const f = lump(main, head, s * .12, .6, -.12, .07, .2, .06); f.rotation.z = -s * .5; }),
-      dino: () => [0, 1, 2, 3, 4].forEach((i) => {
-        const a = i * .42 - .1, c = mesh(new THREE.ConeGeometry(.12, .28, 4), dark, head, 0, Math.cos(a) * .6, -Math.sin(a) * .56); c.rotation.x = -a;
-      }),
-      alien: () => [-1, 1].forEach((s) => {
-        const p = mesh(new THREE.CylinderGeometry(.022, .022, .5), dark, head, s * .4, .6, -.05); p.rotation.z = -s * .45;
-        lump(light, head, s * .51, .85, -.05, .1);
-      }),
-    }[look.type];
-    add?.();
-
-    this.card = mesh(new THREE.BoxGeometry(.66, .86, .02), [0, 0, 0, 0, 0, 0].map((_, i) => i === 4 ? new THREE.MeshBasicMaterial({ toneMapped: false }) : flat('#fff4dc')), head, 0, .63, .42);
-    this.card.rotation.x = -.12;
-    this.card.visible = false;
-    this.crown = new THREE.Group();
-    const gold = new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: .65, roughness: .3 });
-    mesh(new THREE.CylinderGeometry(.33, .3, .16, 24, 1, true), gold, this.crown).material.side = THREE.DoubleSide;
-    for (let i = 0; i < 7; i++) mesh(new THREE.ConeGeometry(.08, .2, 8), gold, this.crown, Math.sin(i * .898) * .31, .15, Math.cos(i * .898) * .31);
-    this.crown.position.y = .56;
-    this.crown.visible = false;
-    head.add(this.crown);
-  }
-
-  setCard(key, card) {
-    if (this.cardKey === key) return;
-    this.cardKey = key;
-    this.card.visible = key !== null;
-    this.card.material[4].map?.dispose();
-    this.card.material[4].map = key === null ? null : cardTexture(card);
-    this.card.material[4].needsUpdate = true;
-  }
-
-  dispose() {
-    this.root.removeFromParent();
-    this.setCard(null);
-    this.root.traverse((o) => { if (o.geometry && o.geometry !== ball) o.geometry.dispose(); });
-    [...this.mats, ...this.card.material].forEach((m) => m.dispose());
-  }
-
-  update(dt, t) {
-    this.talk = lerp(this.talk, this.level, 1 - Math.exp(-dt * 22));
-    const idle = calm ? 0 : 1;
-    this.jaw.scale.y = (this.beak ? .04 : .02) + this.talk * .13;
-    this.mouth.position.y = -.2 - this.talk * .06;
-    this.head.rotation.z = Math.sin(t * .9 + this.seed) * .045 * idle + Math.sin(t * 34) * Math.min(1, this.shake) * .09;
-    this.head.rotation.x = Math.sin(t * .7 + this.seed * 2) * .03 * idle - this.talk * .1;
-    this.body.scale.y = 1 + Math.sin(t * 1.9 + this.seed) * .012 * idle;
-    this.shake = Math.max(0, this.shake - dt * 1.6);
-    this.hop = Math.max(0, this.hop - dt);
-    this.body.position.y = this.hop ? Math.abs(Math.sin(this.hop * 7)) * .3 : 0;
-    this.arms.forEach((a) => { a.rotation.x = lerp(a.rotation.x, this.hop ? -1.9 : 0, .15); });
-    let s = 1;
-    if (this.burst !== null) {
-      this.burst += dt;
-      const b = this.burst;
-      if (b < .95) s = 1 + b * .55 + Math.sin(b * 45) * .03;
-      else if (b < 3.2) { s = 0; if (!this.popped) { this.popped = true; this.onPop?.(); } } else { this.burst = null; this.popped = false; this.scale = 0; s = 1; }
-    }
-    this.scale = this.burst !== null ? s : lerp(this.scale, 1, 1 - Math.exp(-dt * 8));
-    this.root.scale.setScalar(Math.max(.0001, this.scale));
-  }
-}
+const SEAT = .46; // altura do banquinho
 
 // ---------------- cena ----------------
 export class Scene {
@@ -328,17 +161,21 @@ export class Scene {
   set(people, { side = 0, rise = 0 } = {}) {
     this.side = side; this.rise = rise;
     const ids = new Set(people.map((p) => p.id));
-    for (const [id, p] of this.puppets) if (!ids.has(id)) { p.dispose(); p.tag.remove(); p.bubble.remove(); this.puppets.delete(id); }
+    for (const [id, p] of this.puppets) if (!ids.has(id)) { this.drop(p); this.puppets.delete(id); }
     const n = people.length;
-    const spread = n < 2 ? 0 : Math.min(n > 7 ? 2.05 : 1.85, (n - 1) * .33);
+    // Lugares igualmente espaçados na largura, para nenhuma carta cobrir a do vizinho.
+    const wide = Math.min(3.25, (n - 1) * .62);
+    const seat = (i) => {
+      const x = n < 2 ? 0 : -wide + (2 * wide * i) / (n - 1);
+      return { x, z: -2.55 * Math.sqrt(1 - Math.min(1, Math.abs(x) / 3.3) ** 2) };
+    };
     people.forEach((d, i) => {
       const key = d.look.type + d.look.color;
       let p = this.puppets.get(d.id);
-      if (p && p.key !== key) { p.dispose(); p.tag.remove(); p.bubble.remove(); p = null; }
+      if (p && p.key !== key) { this.drop(p); p = null; }
       if (!p) {
         p = new Puppet(d.look);
-        p.key = key; p.beak = d.look.type === 'pato';
-        p.angle = null;
+        p.key = key;
         p.tag = document.createElement('button');
         p.tag.type = 'button'; p.tag.className = 'tag';
         p.tag.append(document.createElement('b'), document.createElement('span'));
@@ -347,10 +184,12 @@ export class Scene {
         this.labels.append(p.tag, p.bubble);
         p.onPop = () => this.stuffing(p, d.look.color);
         this.scene.add(p.root);
+        p.stool = mesh(this.stoolGeo ||= new THREE.CylinderGeometry(.42, .36, SEAT, 28), this.stoolMat ||= flat('#8a5230', .7), this.scene);
         this.puppets.set(d.id, p);
       }
-      p.target = n < 2 ? 0 : -spread + (2 * spread * i) / (n - 1);
-      if (p.angle === null) p.angle = p.target;
+      p.low = n > 4 && i % 2 === 1; // em tela estreita, nomes em duas alturas
+      p.target = seat(i);
+      p.at ||= { ...p.target };
       p.tag.children[0].textContent = d.name;
       p.tag.children[1].textContent = d.sub || '';
       p.tag.title = d.title || '';
@@ -359,11 +198,14 @@ export class Scene {
       p.tag.hidden = !!d.noTag;
       p.setCard(d.cardKey ?? null, d.card);
       p.crown.visible = !!d.crown;
+      if (d.bubble && d.bubble.text !== p.answer?.text) p.gesture({ yes: 'Yes', no: 'No' }[d.bubble.cls]);
       p.answer = d.bubble || null;
     });
     // Quanto da mesa precisa caber na largura.
-    this.need = Math.max(1.7, Math.min(4.5, 1.2 + Math.sin(Math.min(spread, 1.57)) * 2.4 + Math.max(0, n - 5) * .3));
+    this.need = Math.max(1.7, 5 * (wide + .85) / (5.6 - seat(n - 1).z));
   }
+
+  drop(p) { p.dispose(); p.stool.removeFromParent(); p.tag.remove(); p.bubble.remove(); }
 
   setBubble(p) {
     const live = p.emote && performance.now() < p.emoteEnd ? p.emote : p.answer;
@@ -376,7 +218,7 @@ export class Scene {
 
   emote(id, e) {
     const p = this.puppets.get(id);
-    if (p) { p.emote = { text: e, cls: 'emote' }; p.emoteEnd = performance.now() + 2200; }
+    if (p) { p.gesture({ '👏': 'Wave', '😱': 'Duck' }[e]); p.emote = { text: e, cls: 'emote' }; p.emoteEnd = performance.now() + 2200; }
   }
 
   headPos(id) {
@@ -432,14 +274,14 @@ export class Scene {
     // câmera
     const cam = this.camera, ease = 1 - Math.exp(-dt * 3.5);
     const focus = this.puppets.get(this.focus);
-    const goal = focus ? focus.root.position.clone().multiplyScalar(.75).setY(2) : new Vector3(0, 1.85, -.5);
+    const goal = focus ? focus.root.position.clone().multiplyScalar(.75).setY(2) : new Vector3(0, 2.02, -.5);
     this.look.lerp(goal, ease);
     const dist = focus ? 4.3 : 5.6;
     const pos = new Vector3(this.look.x * .35, 3, dist);
     cam.position.lerp(pos, this.started ? ease : 1);
     cam.lookAt(this.look);
     const usable = cam.aspect * (1 - (this.side || 0));
-    const half = Math.max(.27, Math.atan((focus ? 1.15 : this.need || 1.7) / 5 / usable));
+    const half = Math.max(.285, Math.atan((focus ? 1.15 : this.need || 1.7) / 5 / usable));
     const fov = THREE.MathUtils.radToDeg(half * 2) / (1 - (this.rise || 0) * .5);
     cam.fov = this.started ? lerp(cam.fov, fov, ease) : fov;
     cam.setViewOffset(this.w, this.h, -this.w * (this.side || 0) / 2, this.h * (this.rise || 0) / 2, this.w, this.h);
@@ -447,8 +289,9 @@ export class Scene {
 
     const v = new Vector3();
     for (const [id, p] of this.puppets) {
-      p.angle = lerp(p.angle, p.target, 1 - Math.exp(-dt * 5));
-      p.root.position.set(Math.sin(p.angle) * 2.35, .3, -Math.cos(p.angle) * 2.35);
+      for (const k of ['x', 'z']) p.at[k] = lerp(p.at[k], p.target[k], 1 - Math.exp(-dt * 5));
+      p.root.position.set(p.at.x, SEAT, p.at.z);
+      p.stool.position.set(p.root.position.x, SEAT / 2, p.root.position.z);
       p.root.rotation.y = Math.atan2(cam.position.x * .6 - p.root.position.x, 3.6 - p.root.position.z);
       p.level = levels[id] || 0;
       p.update(dt, t);
@@ -463,8 +306,8 @@ export class Scene {
         const yy = Math.min(this.h - h - 4, Math.max(4, (1 - v.y) / 2 * this.h - h * ay));
         el.style.transform = `translate(${x.toFixed(1)}px, ${yy.toFixed(1)}px)`;
       };
-      put(p.tag, 1.12, .55, 0);
-      put(p.bubble, 3, .4, .8);
+      put(p.tag, 1, .55, p.low && this.w < 700 ? -.95 : 0);
+      put(p.bubble, 3, .4, p.low && this.w < 700 ? 1.9 : .8);
     }
 
     const bitDt = this.slow ? dt * .3 : dt;
@@ -485,7 +328,7 @@ export class Scene {
       o.m.rotation.x += dt * 9;
       if (o.t < 1) return true;
       const p = this.puppets.get(o.to);
-      if (p) p.shake = Math.max(p.shake, .8);
+      if (p) p.gesture('HitReact');
       o.onHit?.();
       o.m.removeFromParent();
       return false;

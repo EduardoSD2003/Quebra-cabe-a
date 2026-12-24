@@ -43,7 +43,7 @@ export class Voice {
   // Chamado a cada atualização da mesa.
   sync(view) {
     this.meId = view.me;
-    this.known = new Map(view.players.filter((p) => p.connected && p.id !== view.me).map((p) => [p.peer, p.id]));
+    this.known = new Map(view.players.filter((p) => p.connected && p.peer && p.id !== view.me).map((p) => [p.peer, p.id]));
     for (const [peerId, call] of this.outgoing) if (!this.known.has(peerId)) { call.close(); this.outgoing.delete(peerId); }
     if (!this.stream) return;
     for (const peerId of this.known.keys()) {
